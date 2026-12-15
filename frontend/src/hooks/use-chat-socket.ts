@@ -164,7 +164,15 @@ export function useChatSocket({
 
     const unsubscribeMessagesRead = onMessagesRead((event: MessagesReadEvent) => {
       if (event.conversationId !== conversationId) return;
-      setMessages((prev) => prev.map((msg) => (msg.sender_id === currentUserId ? { ...msg, is_read: true } : msg)));
+      const upTo = event.upToMessageId;
+      setMessages((prev) =>
+        prev.map((msg) => {
+          if (msg.sender_id !== currentUserId) return msg;
+          // Older servers omit upToMessageId; treat that as "everything".
+          if (upTo != null && Number(msg.id) > upTo) return msg;
+          return { ...msg, is_read: true };
+        }),
+      );
     });
 
     return () => {

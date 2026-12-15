@@ -37,12 +37,16 @@ export interface ConversationUpdateEvent {
     };
     reply_to?: { content: string | null; sender: { name: string | null } } | null;
     reply_to_id?: number | null;
-  };
+  } | null;
+  /** False when the update only refreshes the preview (edit/delete). */
+  incrementUnread?: boolean;
 }
 
 export interface MessagesReadEvent {
   conversationId: number;
   readBy: number;
+  /** Highest message id that was marked read; absent on older servers. */
+  upToMessageId?: number | null;
 }
 
 let socket: Socket | null = null;

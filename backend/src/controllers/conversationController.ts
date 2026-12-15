@@ -1,17 +1,17 @@
 import { Response } from "express";
 import { AuthenticatedRequest } from "../middlewares/authMiddleware";
 import { ConversationService } from "../services/conversationService";
+import { MessageService } from "../services/messageService";
+import { emitNewConversation } from "../socket";
 
 export class ConversationController {
   static async getConversations(req: AuthenticatedRequest, res: Response): Promise<void> {
-    console.log("entered get function");
     try {
       if (!req.user) {
         res.status(401).json({ error: "Unauthorized" });
         return;
       }
 
-      console.log("Fetching conversations for user:", req.user.id);
       const conversations = await ConversationService.getUserConversations(req.user.id);
       res.json({ conversations });
     } catch (error) {
@@ -43,6 +43,24 @@ export class ConversationController {
 
       const conversations = await ConversationService.getUserConversations(req.user.id);
       const newConversation = conversations.find((c) => c.id === conversationId);
+
+      // Let every participant see the new conversation immediately, even
+      // before anyone sends a message. Each recipient gets the conversation
+      // from their own perspective (participants excludes the viewer), and
+      // the creator's other tabs stay in sync; clients ignore ids they already
+      // have. A broadcast failure must not fail the creation request.
+      try {
+        const participantIds = await MessageService.getConversationParticipantIds(conversationId);
+        for (const participantId of participantIds) {
+          const payload =
+            participantId === req.user.id
+              ? newConversation
+              : await ConversationService.getConversationById(conversationId, participantId);
+          if (payload) emitNewConversation(participantId, payload);
+        }
+      } catch (broadcastError) {
+        console.error("Failed to broadcast new conversation:", broadcastError);
+      }
 
       res.status(201).json({
         conversationId,

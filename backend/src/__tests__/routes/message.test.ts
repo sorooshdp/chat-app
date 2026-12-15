@@ -3,7 +3,12 @@ import express from 'express';
 import jwt from 'jsonwebtoken';
 import messageRoutes from '../../routes/message';
 import db from '../../db';
-import { emitNewMessage, emitConversationListUpdate } from '../../socket';
+import {
+  emitNewMessage,
+  emitConversationListUpdate,
+  emitMessageUpdated,
+  emitMessageDeleted,
+} from '../../socket';
 
 jest.mock('../../db', () => ({
   __esModule: true,
@@ -356,6 +361,88 @@ describe('Message routes', () => {
       expect(response.status).toBe(500);
       expect(response.body).toEqual({ error: 'Internal server error' });
       expect(emitNewMessage).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('PUT /api/messages/:conversationId/:messageId', () => {
+    it('broadcasts the edit and refreshes the sidebar preview without adding an unread', async () => {
+      mockedQuery
+        .mockResolvedValueOnce({ rows: [rawMessageRow({ id: 12, content: 'edited', is_edited: true })] })
+        .mockResolvedValueOnce({ rows: [rawMessageRow({ id: 12, content: 'edited', is_edited: true })] })
+        .mockResolvedValueOnce({ rows: [{ user_id: 10 }, { user_id: 11 }] });
+
+      const response = await request(app)
+        .put('/api/messages/5/12')
+        .set('Authorization', authHeader)
+        .send({ content: 'edited' });
+
+      expect(response.status).toBe(200);
+      expect(emitMessageUpdated).toHaveBeenCalledWith(
+        5,
+        expect.objectContaining({ id: 12, content: 'edited', is_edited: true }),
+      );
+      expect(emitConversationListUpdate).toHaveBeenCalledWith(
+        [10, 11],
+        5,
+        expect.objectContaining({ id: 12, content: 'edited', sender_id: USER.id }),
+        { incrementUnread: false },
+      );
+    });
+
+    it('still succeeds when broadcasting the preview fails', async () => {
+      mockedQuery
+        .mockResolvedValueOnce({ rows: [rawMessageRow({ id: 12, content: 'edited', is_edited: true })] })
+        .mockRejectedValueOnce(new Error('connection reset'));
+
+      const response = await request(app)
+        .put('/api/messages/5/12')
+        .set('Authorization', authHeader)
+        .send({ content: 'edited' });
+
+      expect(response.status).toBe(200);
+      expect(response.body.message).toMatchObject({ id: 12, content: 'edited' });
+      expect(emitConversationListUpdate).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('DELETE /api/messages/:conversationId/:messageId', () => {
+    it('broadcasts the delete and refreshes the sidebar preview without adding an unread', async () => {
+      mockedQuery
+        .mockResolvedValueOnce({ rows: [{ id: 12 }] })
+        .mockResolvedValueOnce({ rows: [rawMessageRow({ id: 12, content: null, is_deleted: true })] })
+        .mockResolvedValueOnce({ rows: [{ user_id: 10 }, { user_id: 11 }] });
+
+      const response = await request(app)
+        .delete('/api/messages/5/12')
+        .set('Authorization', authHeader);
+
+      expect(response.status).toBe(200);
+      expect(emitMessageDeleted).toHaveBeenCalledWith(5, 12);
+      expect(emitConversationListUpdate).toHaveBeenCalledWith(
+        [10, 11],
+        5,
+        expect.objectContaining({ id: 12, content: null }),
+        { incrementUnread: false },
+      );
+    });
+
+    it('clears the preview when the conversation has no messages left', async () => {
+      mockedQuery
+        .mockResolvedValueOnce({ rows: [{ id: 12 }] })
+        .mockResolvedValueOnce({ rows: [] })
+        .mockResolvedValueOnce({ rows: [{ user_id: 10 }, { user_id: 11 }] });
+
+      const response = await request(app)
+        .delete('/api/messages/5/12')
+        .set('Authorization', authHeader);
+
+      expect(response.status).toBe(200);
+      expect(emitConversationListUpdate).toHaveBeenCalledWith(
+        [10, 11],
+        5,
+        null,
+        { incrementUnread: false },
+      );
     });
   });
 });

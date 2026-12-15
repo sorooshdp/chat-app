@@ -17,6 +17,35 @@ function parsePositiveInt(raw: unknown): number | undefined | null {
 }
 
 export class MessageController {
+  /**
+   * Refresh the sidebar preview after an edit or delete. Only the latest
+   * message affects the preview, and these changes never add an unread badge.
+   * Broadcast failures are logged so the edit/delete response still succeeds.
+   */
+  private static async broadcastPreviewUpdate(conversationId: number): Promise<void> {
+    try {
+      const lastMessage = await MessageService.getLastMessage(conversationId);
+      const participantIds = await MessageService.getConversationParticipantIds(conversationId);
+      emitConversationListUpdate(
+        participantIds,
+        conversationId,
+        lastMessage
+          ? {
+              id: lastMessage.id,
+              content: lastMessage.content,
+              created_at: lastMessage.created_at,
+              sender_id: lastMessage.sender_id,
+              reply_to: lastMessage.reply_to,
+              reply_to_id: lastMessage.reply_to_id,
+            }
+          : null,
+        { incrementUnread: false },
+      );
+    } catch (error) {
+      console.error("Failed to broadcast conversation preview update:", error);
+    }
+  }
+
   static async getMessages(req: AuthenticatedRequest, res: Response): Promise<void> {
     try {
       if (!req.user) {
@@ -149,6 +178,7 @@ export class MessageController {
 
       const message = await MessageService.editMessage(conversationId, messageId, req.user.id, content.trim());
       emitMessageUpdated(message.conversation_id, message);
+      await MessageController.broadcastPreviewUpdate(conversationId);
       res.json({ message });
     } catch {
       res.status(403).json({ error: "Failed to edit message" });
@@ -171,6 +201,7 @@ export class MessageController {
 
       await MessageService.deleteMessage(conversationId, messageId, req.user.id);
       emitMessageDeleted(conversationId, messageId);
+      await MessageController.broadcastPreviewUpdate(conversationId);
       res.json({ success: true });
     } catch (error) {
       res.status(403).json({ error: "Failed to delete message" });

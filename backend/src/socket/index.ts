@@ -2,7 +2,7 @@ import { Server as SocketIOServer, Socket } from "socket.io";
 import { Server as HTTPServer } from "http";
 import jwt from "jsonwebtoken";
 import db from "../db";
-import { MessageWithSender } from "../types/database";
+import { ConversationWithDetails, MessageWithSender } from "../types/database";
 import { toPositiveInt } from "../utils/ids";
 
 function getJwtSecret(): string {
@@ -36,7 +36,9 @@ export interface OutgoingConversationUpdate {
     sender_id: number;
     reply_to?: NonNullable<MessageWithSender["reply_to"]> | null;
     reply_to_id?: number | null;
-  };
+  } | null;
+  /** False for edits/deletes, which change the preview without a new unread. */
+  incrementUnread?: boolean;
 }
 
 let io: SocketIOServer | null = null;
@@ -181,10 +183,27 @@ export function initializeSocket(httpServer: HTTPServer): SocketIOServer {
           [conversationId, socket.user.id],
         );
 
-        socket.to(roomName).emit("messages:read", {
-          conversationId,
-          readBy: socket.user.id,
-        });
+        const { rows: maxRows } = await db.query<{ max_id: number | string | null }>(
+          `SELECT MAX(id) AS max_id FROM messages WHERE conversation_id = $1`,
+          [conversationId],
+        );
+        const upToMessageId = toPositiveInt(maxRows[0]?.max_id ?? null) ?? null;
+
+        // Deliver to each participant's personal room rather than the
+        // conversation room: the sender may be viewing another chat, and
+        // their other tabs should get the receipt too.
+        const { rows: participantRows } = await db.query<{ user_id: number }>(
+          `SELECT user_id FROM conversation_participants WHERE conversation_id = $1`,
+          [conversationId],
+        );
+        for (const participant of participantRows) {
+          if (participant.user_id === socket.user.id) continue;
+          io!.to(`user:${participant.user_id}`).emit("messages:read", {
+            conversationId,
+            readBy: socket.user.id,
+            upToMessageId,
+          });
+        }
       } catch (error) {
         console.error("Error marking messages as read:", error);
       }
@@ -266,6 +285,7 @@ export function emitConversationListUpdate(
   userIds: number[],
   conversationId: number,
   lastMessage: OutgoingConversationUpdate["lastMessage"],
+  options?: { incrementUnread?: boolean },
 ): void {
   if (!io) {
     console.warn("Socket.IO not initialized, cannot emit conversation update");
@@ -276,33 +296,14 @@ export function emitConversationListUpdate(
     io!.to(`user:${userId}`).emit("conversation:update", {
       conversationId,
       lastMessage,
+      incrementUnread: options?.incrementUnread !== false,
     });
   });
 }
 
 export function emitNewConversation(
   userId: number,
-  conversation: {
-    id: number;
-    created_at: string;
-    type: string | null;
-    name: string | null;
-    participants: Array<{
-      user: {
-        id: number;
-        name: string | null;
-        avatar_url: string | null;
-        status: string | null;
-        last_seen: string | null;
-      };
-    }>;
-    last_message: {
-      content: string | null;
-      created_at: string;
-      sender_id: number;
-    } | null;
-    unread_count: number;
-  },
+  conversation: ConversationWithDetails,
 ): void {
   if (!io) {
     console.warn("Socket.IO not initialized, cannot emit new conversation");

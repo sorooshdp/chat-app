@@ -278,7 +278,12 @@ PUBLIC_URL=http://203.0.113.10:8080
 | Back up the database | `docker compose exec db pg_dump -U nexus nexus > backup.sql` |
 | Open a database shell | `docker compose exec db psql -U nexus -d nexus` |
 
-Keep `JWT_SECRET` stable across restarts and back up both the `pgdata` volume and the `.env` file. HTTPS is strongly recommended: the JWT is stored in a JavaScript-readable cookie, so plain HTTP exposes sessions on the network.
+Keep `JWT_SECRET` stable across restarts and back up both the `pgdata` volume and the `.env` file.
+
+### Known limitations
+
+- **Run one backend replica.** Online presence and Socket.IO conversation rooms are kept in the backend process's memory. A second replica would not see the first one's sockets or presence; scaling out needs a shared store such as the Socket.IO Redis adapter.
+- **The login token is stored in a JavaScript-readable cookie.** The current client auth and Socket.IO handshake depend on reading it from page scripts, so any XSS bug could steal a session. Prefer HTTPS (Caddy does this automatically in domain mode) and avoid untrusted third-party scripts. Moving to an `httpOnly` cookie requires a CSRF strategy and a different Socket.IO authentication flow.
 
 ## Documentation
 

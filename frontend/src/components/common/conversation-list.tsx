@@ -9,19 +9,14 @@ import { UserSearchItem } from "./user-search-item";
 import { getAuthToken, clearAuthToken } from "@/lib/utils/auth";
 import { getDisplayName } from "@/lib/utils/conversation";
 import { searchUsers, createConversation } from "@/lib/utils/api";
-import {
-  disconnectSocket,
-  connectSocket,
-  onPresenceOnline,
-  onPresenceOffline,
-  onPresenceList,
-} from "@/lib/socket";
+import { disconnectSocket } from "@/lib/socket";
 
 interface ConversationListProps {
   conversations: ConversationWithDetails[];
   activeConversationId: number | null;
   onConversationSelect: (conversationId: number) => void;
   onConversationCreated: (conversation: ConversationWithDetails) => void;
+  onlineUsers: Set<number>;
   isHidden?: boolean;
 }
 
@@ -30,6 +25,7 @@ export function ConversationList({
   activeConversationId,
   onConversationSelect,
   onConversationCreated,
+  onlineUsers,
   isHidden = false,
 }: ConversationListProps): JSX.Element {
   const router = useRouter();
@@ -38,45 +34,8 @@ export function ConversationList({
   const [userResults, setUserResults] = useState<UserProfile[]>([]);
   const [isSearching, setIsSearching] = useState<boolean>(false);
   const [isCreatingConversation, setIsCreatingConversation] = useState<boolean>(false);
-  const [localConversations, setLocalConversations] = useState<ConversationWithDetails[]>(conversations);
-  const [onlineUsers, setOnlineUsers] = useState<Set<number>>(new Set());
 
-  useEffect(() => {
-    setLocalConversations(conversations);
-  }, [conversations]);
-
-  useEffect(() => {
-    try {
-      connectSocket();
-    } catch (error) {
-      console.error('Failed to connect socket for presence:', error);
-      return;
-    }
-
-    const unsubscribeList = onPresenceList((event) => {
-      setOnlineUsers(new Set(event.onlineUserIds));
-    });
-
-    const unsubscribeOnline = onPresenceOnline((event) => {
-      setOnlineUsers((prev) => new Set(prev).add(event.userId));
-    });
-
-    const unsubscribeOffline = onPresenceOffline((event) => {
-      setOnlineUsers((prev) => {
-        const next = new Set(prev);
-        next.delete(event.userId);
-        return next;
-      });
-    });
-
-    return () => {
-      unsubscribeList();
-      unsubscribeOnline();
-      unsubscribeOffline();
-    };
-  }, []);
-
-  const filteredConversations = localConversations.filter((conv) => {
+  const filteredConversations = conversations.filter((conv) => {
     const displayName = getDisplayName(conv);
     const query = searchQuery.toLowerCase();
 

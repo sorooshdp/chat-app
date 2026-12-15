@@ -222,6 +222,37 @@ describe('MessageService', () => {
     });
   });
 
+  describe('getLastMessage', () => {
+    it('returns the newest message with sender and reply details', async () => {
+      mockedQuery.mockResolvedValueOnce({
+        rows: [
+          rawMessageRow({
+            id: 12,
+            content: 'latest',
+            reply_to_id: 7,
+            reply_content: 'original text',
+            reply_sender_name: 'Bob',
+          }),
+        ],
+      });
+
+      const message = await MessageService.getLastMessage(5);
+
+      expect(mockedQuery).toHaveBeenCalledWith(
+        expect.stringContaining('ORDER BY m.created_at DESC, m.id DESC'),
+        [5],
+      );
+      expect(message).toMatchObject({ id: 12, content: 'latest', reply_to_id: 7 });
+      expect(message?.reply_to).toEqual({ content: 'original text', sender: { name: 'Bob' } });
+    });
+
+    it('returns null for a conversation with no messages', async () => {
+      mockedQuery.mockResolvedValueOnce({ rows: [] });
+
+      await expect(MessageService.getLastMessage(5)).resolves.toBeNull();
+    });
+  });
+
   describe('getConversationParticipantIds', () => {
     it('maps rows to user ids', async () => {
       mockedQuery.mockResolvedValueOnce({

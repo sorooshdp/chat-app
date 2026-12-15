@@ -8,6 +8,7 @@ import type { ConversationWithDetails } from "@/lib/types/api";
 import {
   connectSocket,
   onConversationUpdate,
+  onNewConversation,
   onPresenceOnline,
   onPresenceOffline,
   onPresenceList,
@@ -76,15 +77,17 @@ export function DashboardClient({ initialConversations }: DashboardClientProps):
 
         const updated = [...prev];
         const conversation = { ...updated[idx]! };
-        conversation.last_message = {
-          content: event.lastMessage.content,
-          created_at: event.lastMessage.created_at,
-          sender_id: event.lastMessage.sender_id,
-        };
+        conversation.last_message = event.lastMessage
+          ? {
+              content: event.lastMessage.content,
+              created_at: event.lastMessage.created_at,
+              sender_id: event.lastMessage.sender_id,
+            }
+          : null;
 
-        const isSelf = event.lastMessage.sender_id === currentUserId;
+        const isSelf = event.lastMessage?.sender_id === currentUserId;
         const isViewing = event.conversationId === activeConversationIdRef.current;
-        if (!isSelf && !isViewing) {
+        if (event.incrementUnread !== false && !isSelf && !isViewing) {
           conversation.unread_count = (conversation.unread_count ?? 0) + 1;
         }
 
@@ -107,6 +110,12 @@ export function DashboardClient({ initialConversations }: DashboardClientProps):
       }
     });
 
+    const unsubscribeNew = onNewConversation((newConversation) => {
+      setConversations((prev) =>
+        prev.some((c) => c.id === newConversation.id) ? prev : [newConversation, ...prev],
+      );
+    });
+
     const unsubscribeList = onPresenceList((event) => {
       setOnlineUsers(new Set(event.onlineUserIds));
     });
@@ -125,6 +134,7 @@ export function DashboardClient({ initialConversations }: DashboardClientProps):
 
     return () => {
       unsubscribeUpdate();
+      unsubscribeNew();
       unsubscribeList();
       unsubscribeOnline();
       unsubscribeOffline();
@@ -137,7 +147,11 @@ export function DashboardClient({ initialConversations }: DashboardClientProps):
   }, []);
 
   const handleConversationCreated = useCallback((newConversation: ConversationWithDetails): void => {
-    setConversations((prev) => [newConversation, ...prev]);
+    // The creator also receives `conversation:new` over the socket, and an
+    // existing DM is returned as-is, so avoid adding the same id twice.
+    setConversations((prev) =>
+      prev.some((c) => c.id === newConversation.id) ? prev : [newConversation, ...prev],
+    );
     setActiveConversationId(newConversation.id);
   }, []);
 
@@ -148,6 +162,7 @@ export function DashboardClient({ initialConversations }: DashboardClientProps):
         activeConversationId={activeConversationId}
         onConversationSelect={handleConversationSelect}
         onConversationCreated={handleConversationCreated}
+        onlineUsers={onlineUsers}
         isHidden={activeConversationId !== null}
       />
       <ChatWindow

@@ -158,6 +158,24 @@ export class MessageService {
   }
 
   /**
+   * Fetch the most recent message in a conversation, or null when it has none.
+   * Mirrors the `last_message` query used by the conversation list so the
+   * sidebar preview can be refreshed after an edit or delete.
+   */
+  static async getLastMessage(conversationId: number): Promise<MessageWithSender | null> {
+    const { rows } = await db.query<RawMessageRow>(
+      `${MESSAGE_WITH_JOINS_SELECT}
+       WHERE m.conversation_id = $1
+       ORDER BY m.created_at DESC, m.id DESC
+       LIMIT 1`,
+      [conversationId],
+    );
+
+    const row = rows[0];
+    return row ? this.formatMessage(row) : null;
+  }
+
+  /**
    * Get all participant user IDs for a conversation
    */
   static async getConversationParticipantIds(conversationId: number): Promise<number[]> {
