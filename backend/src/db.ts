@@ -25,12 +25,24 @@ const useSsl =
   process.env.DB_SSL === "true" ||
   DATABASE_URL.includes("sslmode=require");
 
+/**
+ * Connection pool size. Hosted poolers (Supabase Supavisor, PgBouncer) reject
+ * clients above their configured pool, so keep the default conservative and
+ * let deployments raise it with DB_POOL_MAX.
+ */
+function poolMax(): number {
+  const raw = process.env.DB_POOL_MAX;
+  if (!raw) return 10;
+  const parsed = Number.parseInt(raw, 10);
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : 10;
+}
+
 export const pool = new Pool({
   connectionString: DATABASE_URL,
   ssl: useSsl
     ? { rejectUnauthorized: process.env.DB_SSL_REJECT_UNAUTHORIZED !== "false" }
     : false,
-  max: 20,
+  max: poolMax(),
   idleTimeoutMillis: 30000,
   connectionTimeoutMillis: 5000,
 });
