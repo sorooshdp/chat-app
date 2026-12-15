@@ -176,19 +176,17 @@ export class ConversationService {
     conversationId: number,
     userId: number,
   ): Promise<ConversationWithDetails | null> {
-    try {
-      const { rows } = await db.query<RawConversationRow>(
-        `${CONVERSATION_DETAILS_QUERY}
-         WHERE c.id = $2
-         LIMIT 1`,
-        [userId, conversationId],
-      );
+    // Database errors propagate so the controller can answer 500; only a
+    // missing row (or a conversation the user is not part of) is a 404.
+    const { rows } = await db.query<RawConversationRow>(
+      `${CONVERSATION_DETAILS_QUERY}
+       WHERE c.id = $2
+       LIMIT 1`,
+      [userId, conversationId],
+    );
 
-      const row = rows[0];
-      return row ? this.formatConversation(row) : null;
-    } catch {
-      return null;
-    }
+    const row = rows[0];
+    return row ? this.formatConversation(row) : null;
   }
 
   private static formatConversation(row: RawConversationRow): ConversationWithDetails {

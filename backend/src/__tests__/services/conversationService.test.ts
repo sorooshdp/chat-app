@@ -110,3 +110,21 @@ describe('ConversationService.createConversation', () => {
     expect(client.release).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('ConversationService.getConversationById', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it('returns null only when no row matches', async () => {
+    mockedQuery.mockResolvedValueOnce({ rows: [] });
+
+    await expect(ConversationService.getConversationById(5, 10)).resolves.toBeNull();
+  });
+
+  it('propagates database errors so the controller can answer 500 instead of 404', async () => {
+    mockedQuery.mockRejectedValueOnce(new Error('connection reset'));
+
+    await expect(ConversationService.getConversationById(5, 10)).rejects.toThrow('connection reset');
+  });
+});
