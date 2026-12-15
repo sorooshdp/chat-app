@@ -3,6 +3,7 @@ import { Server as HTTPServer } from "http";
 import jwt from "jsonwebtoken";
 import db from "../db";
 import { MessageWithSender } from "../types/database";
+import { toPositiveInt } from "../utils/ids";
 
 function getJwtSecret(): string {
   const secret = process.env.JWT_SECRET;
@@ -12,10 +13,11 @@ function getJwtSecret(): string {
   return secret;
 }
 
-function parseConversationId(payload: unknown): number | null {
+export function parseConversationId(payload: unknown): number | null {
   if (typeof payload !== "object" || payload === null) return null;
-  const id = (payload as Record<string, unknown>).conversationId;
-  return typeof id === "number" && Number.isInteger(id) && id > 0 ? id : null;
+  // Clients hold conversation ids from JSON payloads, where bigint ids may
+  // arrive as numeric strings, so accept both forms.
+  return toPositiveInt((payload as Record<string, unknown>).conversationId);
 }
 
 const JWT_SECRET = getJwtSecret();
@@ -76,10 +78,15 @@ export function initializeSocket(httpServer: HTTPServer): SocketIOServer {
 
     try {
       const decoded = jwt.verify(token, JWT_SECRET) as {
-        id: number;
-        email: string;
+        id?: unknown;
+        email?: unknown;
       };
-      socket.user = decoded;
+      // Tokens issued while the database used int8 ids carry the id as a string.
+      const id = toPositiveInt(decoded.id);
+      if (id === null || typeof decoded.email !== "string") {
+        return next(new Error("Invalid token"));
+      }
+      socket.user = { id, email: decoded.email };
       next();
     } catch {
       return next(new Error("Invalid token"));

@@ -1,5 +1,6 @@
 import jwt from 'jsonwebtoken';
 import { Request, Response, NextFunction } from 'express';
+import { toPositiveInt } from '../utils/ids';
 
 // Validate JWT_SECRET at module load time - fail fast if not configured
 function getJwtSecret(): string {
@@ -30,8 +31,17 @@ export function authenticateToken(
   }
 
   try {
-    const decoded = jwt.verify(token, JWT_SECRET) as { id: number; email: string };
-    req.user = decoded;
+    const decoded = jwt.verify(token, JWT_SECRET) as {
+      id?: unknown;
+      email?: unknown;
+    };
+    // Tokens issued while the database used int8 ids carry the id as a string.
+    const id = toPositiveInt(decoded.id);
+    if (id === null || typeof decoded.email !== 'string') {
+      res.status(403).json({ error: 'Forbidden' });
+      return;
+    }
+    req.user = { id, email: decoded.email };
     next();
   } catch (error) {
     res.status(403).json({ error: 'Forbidden' });

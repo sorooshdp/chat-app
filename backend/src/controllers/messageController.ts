@@ -2,6 +2,7 @@ import { Response } from "express";
 import { AuthenticatedRequest } from "../middlewares/authMiddleware";
 import { MessageService } from "../services/messageService";
 import { emitNewMessage, emitConversationListUpdate, emitMessageUpdated, emitMessageDeleted } from "../socket";
+import { toPositiveInt } from "../utils/ids";
 
 /**
  * Parse an optional positive integer id from a JSON body.
@@ -12,13 +13,7 @@ import { emitNewMessage, emitConversationListUpdate, emitMessageUpdated, emitMes
 function parsePositiveInt(raw: unknown): number | undefined | null {
   if (raw === undefined || raw === null || raw === "") return undefined;
   if (typeof raw !== "number" && typeof raw !== "string") return null;
-
-  const value = typeof raw === "number" ? raw : Number(raw.trim());
-  if (!Number.isInteger(value) || value <= 0 || value > Number.MAX_SAFE_INTEGER) {
-    return null;
-  }
-
-  return value;
+  return toPositiveInt(typeof raw === "string" ? raw.trim() : raw);
 }
 
 export class MessageController {

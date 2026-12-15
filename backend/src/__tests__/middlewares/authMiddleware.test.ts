@@ -108,4 +108,45 @@ describe('authenticateToken', () => {
     expect(next).not.toHaveBeenCalled();
     expect(res.statusCode).toBe(403);
   });
+
+  it('normalizes a string id claim from a token issued against bigint ids', () => {
+    const token = jwt.sign({ id: '10', email: 'user@example.com' }, JWT_SECRET, {
+      expiresIn: '1h',
+    });
+    const req = makeReq(`Bearer ${token}`);
+    const res = makeRes();
+
+    authenticateToken(req, res, next);
+
+    expect(next).toHaveBeenCalledTimes(1);
+    expect(req.user).toEqual({ id: 10, email: 'user@example.com' });
+  });
+
+  it('responds 403 when the token carries an unusable id', () => {
+    for (const id of [undefined, null, 'abc', 0, -1, 1.5]) {
+      const token = jwt.sign({ id, email: 'user@example.com' }, JWT_SECRET, {
+        expiresIn: '1h',
+      });
+      const req = makeReq(`Bearer ${token}`);
+      const res = makeRes();
+      next = jest.fn();
+
+      authenticateToken(req, res, next);
+
+      expect(next).not.toHaveBeenCalled();
+      expect(res.statusCode).toBe(403);
+      expect(req.user).toBeUndefined();
+    }
+  });
+
+  it('responds 403 when the email claim is missing', () => {
+    const token = jwt.sign({ id: 10 }, JWT_SECRET, { expiresIn: '1h' });
+    const req = makeReq(`Bearer ${token}`);
+    const res = makeRes();
+
+    authenticateToken(req, res, next);
+
+    expect(next).not.toHaveBeenCalled();
+    expect(res.statusCode).toBe(403);
+  });
 });

@@ -1,8 +1,21 @@
 import path from "path";
-import { Pool, PoolClient, QueryResult, QueryResultRow } from "pg";
+import { Pool, PoolClient, QueryResult, QueryResultRow, types } from "pg";
 import dotenv from "dotenv";
 
 dotenv.config({ path: path.resolve(__dirname, "../.env") });
+
+/**
+ * Supabase's table editor creates BIGINT (int8) ids, and node-postgres returns
+ * int8 as a string to avoid precision loss. Every id in this app is compared
+ * with `===` against a number (socket rooms, typing, read receipts, presence,
+ * DM dedupe), so string ids silently disable those features. Chat ids never
+ * approach Number.MAX_SAFE_INTEGER, so parse them as numbers and keep the
+ * string form only for values that would actually lose precision.
+ */
+types.setTypeParser(types.builtins.INT8, (value) => {
+  const parsed = Number(value);
+  return Number.isSafeInteger(parsed) ? parsed : value;
+});
 
 const DATABASE_URL = process.env.DATABASE_URL;
 

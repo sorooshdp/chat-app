@@ -1,5 +1,6 @@
 import db from "../db";
 import type { ConversationWithDetails, Message, User } from "../types/database";
+import { toPositiveInt } from "../utils/ids";
 
 interface RawConversationRow {
   id: number;
@@ -88,13 +89,24 @@ export class ConversationService {
    * Create a new conversation with participants (transactional)
    */
   static async createConversation(
-    creatorId: number,
-    participantIds: Array<number>,
+    creatorId: unknown,
+    participantIds: unknown[],
     type: "dm" | "group",
     name?: string,
   ): Promise<number> {
-    const uniqueOtherIds = Array.from(new Set(participantIds)).filter(
-      (id) => typeof id === "number" && Number.isInteger(id) && id !== creatorId,
+    const creator = toPositiveInt(creatorId);
+    if (creator === null) {
+      throw new Error("Invalid creator id");
+    }
+
+    // Participant ids may arrive from JSON (client) or a bigint column, where
+    // they are numeric strings; normalize before comparing with `===`.
+    const uniqueOtherIds = Array.from(
+      new Set(
+        participantIds
+          .map((id) => toPositiveInt(id))
+          .filter((id): id is number => id !== null && id !== creator),
+      ),
     );
 
     if (type === "dm" && uniqueOtherIds.length !== 1) {
@@ -102,11 +114,11 @@ export class ConversationService {
     }
 
     if (type === "dm") {
-      const existingDM = await this.findExistingDM(creatorId, uniqueOtherIds[0]!);
+      const existingDM = await this.findExistingDM(creator, uniqueOtherIds[0]!);
       if (existingDM) return existingDM;
     }
 
-    const allParticipants = [creatorId, ...uniqueOtherIds];
+    const allParticipants = [creator, ...uniqueOtherIds];
     const client = await db.connect();
 
     try {
