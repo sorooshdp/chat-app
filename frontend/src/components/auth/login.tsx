@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { setAuthToken } from "@/lib/utils/auth";
+import { getApiBaseUrl } from "@/lib/utils/api-base";
 import { AuthStatus } from "./auth-status";
 import { LoginForm } from "./login-form";
 import { LoginPromo } from "./login-promo";
@@ -27,7 +28,7 @@ export default function LogIn() {
     setSuccess(null);
 
     try {
-      const response = await fetch(`${process.env["NEXT_PUBLIC_API_URL"]}/api/auth/login`, {
+      const response = await fetch(`${getApiBaseUrl()}/api/auth/login`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email, pass: password }),

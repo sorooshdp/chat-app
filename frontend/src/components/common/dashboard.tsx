@@ -1,13 +1,14 @@
 import { redirect } from "next/navigation";
 import { cookies } from "next/headers";
 import { DashboardClient } from "@/components/common/dashboard-client";
+import { getInternalApiBaseUrl } from "@/lib/utils/api-base";
 import type { ConversationsResponse } from "@/lib/types/api";
 import type { JSX } from "react";
 
 class AuthError extends Error {};
 
 async function fetchConversations(token: string): Promise<ConversationsResponse> {
-  const response = await fetch(`${process.env["NEXT_PUBLIC_API_URL"]}/api/conversations`, {
+  const response = await fetch(`${getInternalApiBaseUrl()}/api/conversations`, {
     headers: {
       Authorization: `Bearer ${token}`,
       "Content-Type": "application/json",

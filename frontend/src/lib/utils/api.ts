@@ -4,13 +4,14 @@ import type {
   MessageWithSender,
   ConversationWithDetails,
 } from "@/lib/types/api";
+import { getApiBaseUrl } from "@/lib/utils/api-base";
 
 interface FetchMessagesResult {
   messages: MessageWithSender[];
   hasMore: boolean;
 }
 
-const API_URL = process.env["NEXT_PUBLIC_API_URL"] || "http://localhost:3000";
+const API_URL = getApiBaseUrl();
 
 export async function searchUsers(query: string, token: string): Promise<UserProfile[]> {
   if (query.trim().length < 2) return [];

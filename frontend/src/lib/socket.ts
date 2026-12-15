@@ -1,5 +1,6 @@
 import { io, Socket } from "socket.io-client";
 import { getAuthToken } from "./utils/auth";
+import { getApiBaseUrl } from "./utils/api-base";
 import type { ConversationWithDetails, MessageWithSender } from "./types/api";
 
 export interface TypingEvent {
@@ -56,9 +57,6 @@ const joinedRooms = new Set<number>();
 /** Attached once, not per-socket-instance. */
 let globalListenersAttached = false;
 
-const SOCKET_URL =
-  process.env["NEXT_PUBLIC_API_URL"] || "http://localhost:3000";
-
 const isDev = process.env.NODE_ENV !== "production";
 
 function log(...args: unknown[]): void {
@@ -99,7 +97,7 @@ export function connectSocket(): Socket {
     return socket;
   }
 
-  socket = io(SOCKET_URL, {
+  socket = io(getApiBaseUrl(), {
     auth: { token },
     transports: ["websocket", "polling"],
     reconnection: true,

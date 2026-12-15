@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { setAuthToken } from "@/lib/utils/auth";
+import { getApiBaseUrl } from "@/lib/utils/api-base";
 import { AuthStatus } from "./auth-status";
 import { SignupEmailStep } from "./signup-email-step";
 import { SignupPasswordStep } from "./signup-password-step";
@@ -31,7 +32,7 @@ export default function SignUp() {
     setError(null);
 
     try {
-      const response = await fetch(`${process.env["NEXT_PUBLIC_API_URL"]}/api/auth/signup`, {
+      const response = await fetch(`${getApiBaseUrl()}/api/auth/signup`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email, name, pass: password }),
