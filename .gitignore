@@ -1,2 +1,7 @@
 *md
 *.txt
+
+# Self-host secrets (compose reads .env from this directory)
+.env
+.env.*
+!.env.example

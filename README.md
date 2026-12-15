@@ -221,6 +221,65 @@ Typical production variables are:
 
 Configure CORS with the exact deployed frontend URL. Multiple frontend origins can be separated by commas.
 
+## Self-Hosting with Docker
+
+The whole stack — frontend, API, PostgreSQL, and a Caddy reverse proxy — runs on one machine with Docker Compose. No cloud service is required.
+
+Prerequisites: Docker Engine 24+ with the Compose plugin, and a host your friends can reach.
+
+```bash
+cp .env.example .env
+# edit POSTGRES_PASSWORD, JWT_SECRET, SITE_ADDRESS, and PUBLIC_URL
+docker compose up -d --build
+```
+
+Then open the address in `PUBLIC_URL`.
+
+### Domain mode (automatic HTTPS)
+
+Point an `A`/`AAAA` record at the server and set:
+
+```env
+SITE_ADDRESS=chat.example.com
+PUBLIC_URL=https://chat.example.com
+```
+
+Keep `HTTP_PORT`/`HTTPS_PORT` at `80`/`443` so Let's Encrypt can complete the HTTP challenge. Caddy obtains and renews the certificate automatically.
+
+### No-domain mode (IP address)
+
+```env
+SITE_ADDRESS=:80
+PUBLIC_URL=http://203.0.113.10
+```
+
+Open `http://203.0.113.10`. If port 80 is already in use, publish another port and include it in the origin:
+
+```env
+HTTP_PORT=8080
+PUBLIC_URL=http://203.0.113.10:8080
+```
+
+### How the stack fits together
+
+- `caddy` is the only published service. It terminates TLS in domain mode and routes `/api/*` and `/socket.io/*` to the backend, everything else to the frontend.
+- Both modes are same-origin, so the frontend image contains no deployment URL and works without rebuilding per domain. Set `NEXT_PUBLIC_API_URL` only when the API lives on a different origin.
+- `frontend` and `backend` talk over the Compose network and are not exposed directly, so the browser only ever sees the proxy.
+- `db` stores data in the `pgdata` volume and applies `backend/db/init.sql` the first time the volume is created. Later schema changes need a migration.
+
+### Operations
+
+| Task | Command |
+|---|---|
+| Follow logs | `docker compose logs -f backend` |
+| Stop the stack | `docker compose down` |
+| Stop and delete all data | `docker compose down -v` |
+| Update after `git pull` | `docker compose up -d --build` |
+| Back up the database | `docker compose exec db pg_dump -U nexus nexus > backup.sql` |
+| Open a database shell | `docker compose exec db psql -U nexus -d nexus` |
+
+Keep `JWT_SECRET` stable across restarts and back up both the `pgdata` volume and the `.env` file. HTTPS is strongly recommended: the JWT is stored in a JavaScript-readable cookie, so plain HTTP exposes sessions on the network.
+
 ## Documentation
 
 - [ARCHITECTURE.md](ARCHITECTURE.md) - Detailed architecture and data-flow notes

@@ -1,0 +1,12 @@
+node_modules
+dist
+coverage
+.env
+.env.*
+*.log
+__tests__
+db
+jest.config.js
+docker-compose.yml
+Dockerfile
+.dockerignore

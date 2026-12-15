@@ -1,0 +1,16 @@
+{$SITE_ADDRESS} {
+	encode zstd gzip
+
+	# Socket.IO needs the websocket upgrade and long-polling; Caddy forwards
+	# both automatically. Keep the backend on a single replica so polling
+	# requests are not spread across processes.
+	@backend path /api/* /socket.io/*
+	handle @backend {
+		reverse_proxy backend:3000
+	}
+
+	# Everything else is the Next.js app.
+	handle {
+		reverse_proxy frontend:3000
+	}
+}
