@@ -1,5 +1,6 @@
 interface JWTPayload {
-  id: number;
+  /** Tokens issued while the database used `bigint` ids carry the id as a string. */
+  id: number | string;
   email: string;
   iat?: number;
   exp?: number;
@@ -32,7 +33,15 @@ export function getCurrentUserId(): number {
     if (typeof payload.exp === "number" && payload.exp * 1000 < Date.now()) {
       throw new Error("Token expired");
     }
-    return payload.id;
+
+    // Ids are compared with `===` against numeric participant ids everywhere
+    // (presence, own-message detection), so coerce the string form to a number.
+    const id = typeof payload.id === "string" ? Number(payload.id) : payload.id;
+    if (!Number.isSafeInteger(id) || id <= 0) {
+      throw new Error("Invalid user id");
+    }
+
+    return id;
   } catch {
     throw new Error("Failed to decode JWT token");
   }
