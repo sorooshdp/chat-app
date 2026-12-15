@@ -62,4 +62,68 @@ describe("MessageList", () => {
     const loadBtn = screen.getByRole("button", { name: /loading/i });
     expect(loadBtn).toBeDisabled();
   });
+
+  it("renders the quoted reply for a recipient whose message only carries the parent id", () => {
+    const messages: LocalMessage[] = [
+      {
+        id: "7",
+        content: "original text",
+        created_at: "2026-10-04T09:00:00Z",
+        sender_id: 2,
+        sender: { id: 2, name: "Bob", avatar_url: null },
+        status: "sent",
+        isLocal: false,
+        is_read: true,
+      },
+      {
+        id: "8",
+        content: "my reply",
+        created_at: "2026-10-04T09:01:00Z",
+        sender_id: 1,
+        sender: { id: 1, name: "Alice", avatar_url: null },
+        status: "sent",
+        isLocal: false,
+        is_read: true,
+        reply_to: null,
+        reply_to_id: "7",
+      },
+    ];
+
+    render(<MessageList {...defaultProps} messages={messages} currentUserId={1} />);
+
+    // The quote block duplicates the parent preview next to the reply.
+    expect(screen.getAllByText("original text")).toHaveLength(2);
+    expect(screen.getByText("my reply")).toBeInTheDocument();
+  });
+
+  it("marks the quoted reply when the parent message was deleted", () => {
+    const messages: LocalMessage[] = [
+      {
+        id: "7",
+        content: "",
+        created_at: "2026-10-04T09:00:00Z",
+        sender_id: 2,
+        sender: { id: 2, name: "Bob", avatar_url: null },
+        status: "sent",
+        isLocal: false,
+        is_read: true,
+        is_deleted: true,
+      },
+      {
+        id: "8",
+        content: "my reply",
+        created_at: "2026-10-04T09:01:00Z",
+        sender_id: 1,
+        sender: { id: 1, name: "Alice", avatar_url: null },
+        status: "sent",
+        isLocal: false,
+        is_read: true,
+        reply_to_id: "7",
+      },
+    ];
+
+    render(<MessageList {...defaultProps} messages={messages} currentUserId={1} />);
+
+    expect(screen.getAllByText("This message was deleted")).toHaveLength(2);
+  });
 });

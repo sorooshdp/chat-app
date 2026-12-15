@@ -1,10 +1,11 @@
 "use client";
 
 import type { JSX } from "react";
-import { forwardRef } from "react";
+import { forwardRef, useMemo } from "react";
 import { Loader2 } from "lucide-react";
 import { MessageBubble, MessageStatus } from "./message-bubble";
 import { TypingIndicator } from "./typing-indicator";
+import { resolveReplyPreview } from "@/lib/utils/reply";
 
 export interface LocalMessage {
   id: string;
@@ -55,6 +56,18 @@ export const MessageList = forwardRef<HTMLDivElement, MessageListProps>(function
   },
   ref,
 ): JSX.Element {
+  // The parent of a reply is not always embedded in the message itself, so
+  // resolve quoted previews against the messages that are already loaded.
+  // This is what makes the reply block render for the recipient of a DM and
+  // not only for the sender who still holds the parent in optimistic state.
+  const messagesById = useMemo(() => {
+    const byId = new Map<string, LocalMessage>();
+    for (const message of messages) {
+      byId.set(message.id, message);
+    }
+    return byId;
+  }, [messages]);
+
   if (isLoading) {
     return (
       <section className="flex-1 overflow-y-auto px-6 py-6 min-h-0">
@@ -119,11 +132,7 @@ export const MessageList = forwardRef<HTMLDivElement, MessageListProps>(function
               isRead={message.is_read}
               isEdited={message.is_edited ?? false}
               isDeleted={message.is_deleted ?? false}
-              replyTo={
-                message.reply_to
-                  ? { senderName: message.reply_to.sender.name, content: message.reply_to.content || "" }
-                  : null
-              }
+              replyTo={resolveReplyPreview(message, messagesById)}
               onRetry={onRetry}
               onDelete={onDelete}
               onEdit={onEdit}

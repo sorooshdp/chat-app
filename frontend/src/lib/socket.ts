@@ -35,6 +35,7 @@ export interface ConversationUpdateEvent {
       avatar_url: string | null;
     };
     reply_to?: { content: string | null; sender: { name: string | null } } | null;
+    reply_to_id?: number | null;
   };
 }
 
