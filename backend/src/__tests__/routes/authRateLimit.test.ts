@@ -57,12 +57,13 @@ describe("Auth rate limiting", () => {
     expect(blocked.body.error).toContain("Too many attempts");
   });
 
-  it("counts login and verify against the same shared limiter budget", async () => {
+  it("does not charge /verify against the login attempt budget", async () => {
     const app = loadAuthApp({ AUTH_RATE_LIMIT_MAX: "1" });
+    const login = () => request(app).post("/api/auth/login").send({ email: "a@example.com", pass: "x" });
 
-    expect((await request(app).post("/api/auth/login").send({ email: "a@example.com", pass: "x" })).status).toBe(401);
-
-    expect((await request(app).post("/api/auth/verify")).status).toBe(429);
+    expect((await request(app).post("/api/auth/verify")).status).toBe(401);
+    expect((await login()).status).toBe(401);
+    expect((await login()).status).toBe(429);
   });
 
   it("limits signups separately from logins", async () => {

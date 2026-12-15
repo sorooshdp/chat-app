@@ -143,7 +143,9 @@ router.post("/signup", signupLimiter, async (req: Request, res: Response) => {
   }
 });
 
-router.post("/verify", authLimiter, (req: Request, res: Response) => {
+// Token verification is not a credential guess, so it does not share the
+// login attempt budget (the frontend does not call it at all).
+router.post("/verify", (req: Request, res: Response) => {
   const token = req.headers.authorization?.split(" ")[1];
 
   if (!token) {
