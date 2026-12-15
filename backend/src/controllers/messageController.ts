@@ -3,6 +3,24 @@ import { AuthenticatedRequest } from "../middlewares/authMiddleware";
 import { MessageService } from "../services/messageService";
 import { emitNewMessage, emitConversationListUpdate, emitMessageUpdated, emitMessageDeleted } from "../socket";
 
+/**
+ * Parse an optional positive integer id from a JSON body.
+ *
+ * Returns `undefined` when the value is absent (no reply target), the parsed
+ * number when valid, and `null` when the value is present but invalid.
+ */
+function parsePositiveInt(raw: unknown): number | undefined | null {
+  if (raw === undefined || raw === null || raw === "") return undefined;
+  if (typeof raw !== "number" && typeof raw !== "string") return null;
+
+  const value = typeof raw === "number" ? raw : Number(raw.trim());
+  if (!Number.isInteger(value) || value <= 0 || value > Number.MAX_SAFE_INTEGER) {
+    return null;
+  }
+
+  return value;
+}
+
 export class MessageController {
   static async getMessages(req: AuthenticatedRequest, res: Response): Promise<void> {
     try {
@@ -56,7 +74,7 @@ export class MessageController {
         return;
       }
 
-      const conversationId = parseInt(conversationIdParam);
+      const conversationId = Number.parseInt(conversationIdParam, 10);
       const { content, replyToId } = req.body;
 
       if (isNaN(conversationId)) {
@@ -74,18 +92,16 @@ export class MessageController {
         return;
       }
 
-      const parsedReplyToId = replyToId ? parseInt(replyToId) : undefined;
+      // The client sends the parent id as a string; accept numbers too, but
+      // reject anything that is not a positive integer instead of letting
+      // NaN reach the insert and silently drop the reply.
+      const parsedReplyToId = parsePositiveInt(replyToId);
+      if (parsedReplyToId === null) {
+        res.status(400).json({ error: "Invalid replyToId" });
+        return;
+      }
 
       const message = await MessageService.sendMessage(conversationId, req.user.id, content.trim(), parsedReplyToId);
-
-      console.log(
-        "[controller] sending to emitNewMessage:",
-        JSON.stringify({
-          id: message.id,
-          reply_to_id: message.reply_to_id,
-          reply_to: message.reply_to,
-        }),
-      );
 
       emitNewMessage(conversationId, message);
 
@@ -96,14 +112,21 @@ export class MessageController {
         created_at: message.created_at,
         sender_id: message.sender_id,
         reply_to: message.reply_to,
+        reply_to_id: message.reply_to_id,
       });
 
       res.status(201).json({ message });
     } catch (error) {
       console.error("Error sending message:", error);
       const isAuthError = error instanceof Error && error.message.startsWith("Unauthorized");
-      res.status(isAuthError ? 403 : 500).json({
-        error: isAuthError ? "Not a participant of this conversation" : "Internal server error",
+      const isReplyTargetError =
+        error instanceof Error && error.message.startsWith("Invalid replyToId");
+      res.status(isAuthError ? 403 : isReplyTargetError ? 400 : 500).json({
+        error: isAuthError
+          ? "Not a participant of this conversation"
+          : isReplyTargetError
+            ? "The message you are replying to is not available in this conversation"
+            : "Internal server error",
       });
     }
   }

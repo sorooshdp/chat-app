@@ -173,6 +173,105 @@ describe('Message routes', () => {
       );
     });
 
+    it('persists the reply target and broadcasts reply metadata', async () => {
+      mockedQuery
+        .mockResolvedValueOnce({ rows: [{ id: 99 }] }) // participant check
+        .mockResolvedValueOnce({ rows: [{ id: 7 }] }) // parent check
+        .mockResolvedValueOnce({
+          rows: [
+            rawMessageRow({
+              id: 12,
+              content: 'hi',
+              reply_to_id: 7,
+              reply_content: 'original text',
+              reply_sender_name: 'Bob',
+            }),
+          ],
+        })
+        .mockResolvedValueOnce({ rows: [{ user_id: 10 }, { user_id: 11 }] });
+
+      const response = await request(app)
+        .post('/api/messages/5')
+        .set('Authorization', authHeader)
+        .send({ content: 'hi', replyToId: '7' });
+
+      expect(response.status).toBe(201);
+
+      // The parent id must reach the INSERT, otherwise the reply is only
+      // rendered optimistically on the sender's device.
+      expect(mockedQuery).toHaveBeenNthCalledWith(
+        3,
+        expect.stringContaining('INSERT INTO messages'),
+        [5, USER.id, 'hi', 7],
+      );
+
+      const replyPayload = {
+        content: 'original text',
+        sender: { name: 'Bob' },
+      };
+      expect(response.body.message).toMatchObject({ id: 12, reply_to_id: 7, reply_to: replyPayload });
+      expect(emitNewMessage).toHaveBeenCalledWith(
+        5,
+        expect.objectContaining({ id: 12, reply_to_id: 7, reply_to: replyPayload }),
+      );
+      expect(emitConversationListUpdate).toHaveBeenCalledWith(
+        [10, 11],
+        5,
+        expect.objectContaining({ reply_to: replyPayload, reply_to_id: 7 }),
+      );
+    });
+
+    it('accepts a numeric replyToId', async () => {
+      mockedQuery
+        .mockResolvedValueOnce({ rows: [{ id: 99 }] })
+        .mockResolvedValueOnce({ rows: [{ id: 7 }] })
+        .mockResolvedValueOnce({ rows: [rawMessageRow({ id: 12, reply_to_id: 7 })] })
+        .mockResolvedValueOnce({ rows: [] });
+
+      await request(app)
+        .post('/api/messages/5')
+        .set('Authorization', authHeader)
+        .send({ content: 'hi', replyToId: 7 });
+
+      expect(mockedQuery).toHaveBeenNthCalledWith(
+        3,
+        expect.stringContaining('INSERT INTO messages'),
+        [5, USER.id, 'hi', 7],
+      );
+    });
+
+    it.each([['abc'], ['0'], ['-3'], ['7.5']])(
+      'rejects the invalid replyToId %s with 400',
+      async (replyToId) => {
+        const response = await request(app)
+          .post('/api/messages/5')
+          .set('Authorization', authHeader)
+          .send({ content: 'hi', replyToId });
+
+        expect(response.status).toBe(400);
+        expect(response.body).toEqual({ error: 'Invalid replyToId' });
+        expect(mockedQuery).not.toHaveBeenCalled();
+        expect(emitNewMessage).not.toHaveBeenCalled();
+      },
+    );
+
+    it('returns 400 when the reply target is not in the conversation', async () => {
+      mockedQuery
+        .mockResolvedValueOnce({ rows: [{ id: 99 }] })
+        .mockResolvedValueOnce({ rows: [] });
+
+      const response = await request(app)
+        .post('/api/messages/5')
+        .set('Authorization', authHeader)
+        .send({ content: 'hi', replyToId: '7' });
+
+      expect(response.status).toBe(400);
+      expect(response.body).toEqual({
+        error: 'The message you are replying to is not available in this conversation',
+      });
+      expect(emitNewMessage).not.toHaveBeenCalled();
+    });
+
     it('trims whitespace before persisting', async () => {
       mockedQuery
         .mockResolvedValueOnce({ rows: [{ id: 99 }] })

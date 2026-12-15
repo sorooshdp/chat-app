@@ -62,6 +62,25 @@ describe('MessageService', () => {
       expect(messages.map((m) => m.content)).toEqual(['oldest', 'middle', 'newest']);
     });
 
+    it('maps the reply preview for a message that quotes another one', async () => {
+      mockedQuery.mockResolvedValueOnce({ rows: [{ id: 99 }] }).mockResolvedValueOnce({
+        rows: [
+          rawMessageRow({
+            id: 12,
+            content: 'reply',
+            reply_to_id: 7,
+            reply_content: 'original text',
+            reply_sender_name: 'Bob',
+          }),
+        ],
+      });
+
+      const [message] = await MessageService.getConversationMessages(5, 10);
+
+      expect(message?.reply_to_id).toBe(7);
+      expect(message?.reply_to).toEqual({ content: 'original text', sender: { name: 'Bob' } });
+    });
+
     it('scopes the query to the conversation and applies the default limit', async () => {
       mockedQuery
         .mockResolvedValueOnce({ rows: [{ id: 99 }] })
@@ -139,6 +158,49 @@ describe('MessageService', () => {
         .mockRejectedValueOnce(new Error('constraint violation'));
 
       await expect(MessageService.sendMessage(5, 10, 'hi')).rejects.toThrow('Failed to send message');
+    });
+
+    it('stores the reply target and returns the parent preview', async () => {
+      mockedQuery
+        .mockResolvedValueOnce({ rows: [{ id: 99 }] }) // participant check
+        .mockResolvedValueOnce({ rows: [{ id: 7 }] }) // parent check
+        .mockResolvedValueOnce({
+          rows: [
+            rawMessageRow({
+              id: 12,
+              content: 'reply',
+              reply_to_id: 7,
+              reply_content: 'original text',
+              reply_sender_name: 'Bob',
+            }),
+          ],
+        });
+
+      const message = await MessageService.sendMessage(5, 10, 'reply', 7);
+
+      expect(mockedQuery).toHaveBeenNthCalledWith(
+        2,
+        expect.stringContaining('WHERE id = $1 AND conversation_id = $2'),
+        [7, 5],
+      );
+      expect(mockedQuery).toHaveBeenNthCalledWith(
+        3,
+        expect.stringContaining('INSERT INTO messages'),
+        [5, 10, 'reply', 7],
+      );
+      expect(message.reply_to_id).toBe(7);
+      expect(message.reply_to).toEqual({ content: 'original text', sender: { name: 'Bob' } });
+    });
+
+    it('rejects a reply target outside the conversation', async () => {
+      mockedQuery
+        .mockResolvedValueOnce({ rows: [{ id: 99 }] })
+        .mockResolvedValueOnce({ rows: [] });
+
+      await expect(MessageService.sendMessage(5, 10, 'reply', 7)).rejects.toThrow(
+        'Invalid replyToId: parent message not found in this conversation',
+      );
+      expect(mockedQuery).toHaveBeenCalledTimes(2);
     });
   });
 

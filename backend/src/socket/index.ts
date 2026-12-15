@@ -33,6 +33,7 @@ export interface OutgoingConversationUpdate {
     created_at: string;
     sender_id: number;
     reply_to?: NonNullable<MessageWithSender["reply_to"]> | null;
+    reply_to_id?: number | null;
   };
 }
 
