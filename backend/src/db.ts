@@ -7,7 +7,18 @@ dotenv.config({ path: path.resolve(__dirname, "../.env") });
 const DATABASE_URL = process.env.DATABASE_URL;
 
 if (!DATABASE_URL) {
-  throw new Error("DATABASE_URL environment variable is required");
+  throw new Error(
+    [
+      "DATABASE_URL environment variable is required.",
+      "",
+      "Local development: add it to backend/.env (see README).",
+      "Render: Service -> Environment -> add DATABASE_URL, then redeploy.",
+      "",
+      "Example: postgresql://user:password@host:5432/nexus",
+      "Add DB_SSL=true when the database requires TLS (most hosted providers do).",
+      "The database must be reachable from Render; a local Docker database is not.",
+    ].join("\n"),
+  );
 }
 
 const useSsl =
