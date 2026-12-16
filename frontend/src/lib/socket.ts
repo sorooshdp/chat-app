@@ -16,13 +16,7 @@ export interface PresenceListEvent {
   onlineUserIds: number[];
 }
 
-/**
- * Payload emitted by the server on `conversation:update`.
- * Widen lastMessage so the conversation list can render richer previews
- * (id, sender name, reply). If your server sends a narrower shape, drop
- * the extra fields here and the client still compiles — TS will just
- * not complain because we only read what we use.
- */
+/** Payload emitted by the server on `conversation:update`. */
 export interface ConversationUpdateEvent {
   conversationId: number;
   lastMessage: {
@@ -69,10 +63,6 @@ function log(...args: unknown[]): void {
 
 function warn(...args: unknown[]): void {
   if (isDev) console.warn(...args);
-}
-
-export function getSocket(): Socket | null {
-  return socket;
 }
 
 /**
@@ -205,45 +195,32 @@ export function leaveConversation(conversationId: number): void {
   socket.emit("leave:conversation", { conversationId });
 }
 
-/*
- * Every `on*` function captures the current socket instance in a local
- * `s` and returns a cleanup that `off`s on that same instance.
+/**
+ * Subscribe to a server event on the current socket instance. The cleanup
+ * unsubscribes from that same instance, even if `socket` has been replaced.
  */
-
-export function onNewMessage(
-  callback: (message: MessageWithSender) => void,
-): () => void {
+function subscribe<T>(event: string, callback: (payload: T) => void): () => void {
   const s = socket;
   if (!s) {
-    warn("Socket not initialized for onNewMessage");
+    warn(`Socket not initialized for ${event}`);
     return () => {};
   }
-  s.on("message:new", callback);
+  s.on(event, callback);
   return () => {
-    s.off("message:new", callback);
+    s.off(event, callback);
   };
 }
 
-export function onTypingStart(
-  callback: (event: TypingEvent) => void,
-): () => void {
-  const s = socket;
-  if (!s) return () => {};
-  s.on("typing:start", callback);
-  return () => {
-    s.off("typing:start", callback);
-  };
+export function onNewMessage(callback: (message: MessageWithSender) => void): () => void {
+  return subscribe("message:new", callback);
 }
 
-export function onTypingStop(
-  callback: (event: TypingEvent) => void,
-): () => void {
-  const s = socket;
-  if (!s) return () => {};
-  s.on("typing:stop", callback);
-  return () => {
-    s.off("typing:stop", callback);
-  };
+export function onTypingStart(callback: (event: TypingEvent) => void): () => void {
+  return subscribe("typing:start", callback);
+}
+
+export function onTypingStop(callback: (event: TypingEvent) => void): () => void {
+  return subscribe("typing:stop", callback);
 }
 
 export function emitTypingStart(conversationId: number): void {
@@ -259,62 +236,25 @@ export function emitTypingStop(conversationId: number): void {
 export function onConversationUpdate(
   callback: (event: ConversationUpdateEvent) => void,
 ): () => void {
-  const s = socket;
-  if (!s) {
-    warn("Socket not initialized for onConversationUpdate");
-    return () => {};
-  }
-  s.on("conversation:update", callback);
-  return () => {
-    s.off("conversation:update", callback);
-  };
+  return subscribe("conversation:update", callback);
 }
 
 export function onNewConversation(
   callback: (conversation: ConversationWithDetails) => void,
 ): () => void {
-  const s = socket;
-  if (!s) {
-    warn("Socket not initialized for onNewConversation");
-    return () => {};
-  }
-  s.on("conversation:new", callback);
-  return () => {
-    s.off("conversation:new", callback);
-  };
+  return subscribe("conversation:new", callback);
 }
 
-export function onPresenceOnline(
-  callback: (event: PresenceEvent) => void,
-): () => void {
-  const s = socket;
-  if (!s) return () => {};
-  s.on("presence:online", callback);
-  return () => {
-    s.off("presence:online", callback);
-  };
+export function onPresenceOnline(callback: (event: PresenceEvent) => void): () => void {
+  return subscribe("presence:online", callback);
 }
 
-export function onPresenceOffline(
-  callback: (event: PresenceEvent) => void,
-): () => void {
-  const s = socket;
-  if (!s) return () => {};
-  s.on("presence:offline", callback);
-  return () => {
-    s.off("presence:offline", callback);
-  };
+export function onPresenceOffline(callback: (event: PresenceEvent) => void): () => void {
+  return subscribe("presence:offline", callback);
 }
 
-export function onPresenceList(
-  callback: (event: PresenceListEvent) => void,
-): () => void {
-  const s = socket;
-  if (!s) return () => {};
-  s.on("presence:list", callback);
-  return () => {
-    s.off("presence:list", callback);
-  };
+export function onPresenceList(callback: (event: PresenceListEvent) => void): () => void {
+  return subscribe("presence:list", callback);
 }
 
 export function markConversationRead(conversationId: number): void {
@@ -322,35 +262,14 @@ export function markConversationRead(conversationId: number): void {
   socket.emit("conversation:markRead", { conversationId });
 }
 
-export function onMessagesRead(
-  callback: (event: MessagesReadEvent) => void,
-): () => void {
-  const s = socket;
-  if (!s) return () => {};
-  s.on("messages:read", callback);
-  return () => {
-    s.off("messages:read", callback);
-  };
+export function onMessagesRead(callback: (event: MessagesReadEvent) => void): () => void {
+  return subscribe("messages:read", callback);
 }
 
-export function onMessageUpdated(
-  callback: (message: MessageWithSender) => void,
-): () => void {
-  const s = socket;
-  if (!s) return () => {};
-  s.on("message:update", callback);
-  return () => {
-    s.off("message:update", callback);
-  };
+export function onMessageUpdated(callback: (message: MessageWithSender) => void): () => void {
+  return subscribe("message:update", callback);
 }
 
-export function onMessageDeleted(
-  callback: (data: { id: number }) => void,
-): () => void {
-  const s = socket;
-  if (!s) return () => {};
-  s.on("message:delete", callback);
-  return () => {
-    s.off("message:delete", callback);
-  };
+export function onMessageDeleted(callback: (data: { id: string | number }) => void): () => void {
+  return subscribe("message:delete", callback);
 }

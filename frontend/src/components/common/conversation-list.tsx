@@ -2,7 +2,6 @@
 
 import { JSX, useState, useEffect, useCallback, useRef } from "react";
 import { Search, Menu, Plus, LogOut, Loader2, RefreshCw } from "lucide-react";
-import { useRouter } from "next/navigation";
 import type { ConversationWithDetails, UserProfile } from "@/lib/types/api";
 import { ConversationItem } from "./conversation-item";
 import { UserSearchItem } from "./user-search-item";
@@ -34,7 +33,6 @@ export function ConversationList({
   loadError = null,
   onRetryLoad,
 }: ConversationListProps): JSX.Element {
-  const router = useRouter();
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [searchMode, setSearchMode] = useState<"conversations" | "users">("conversations");
   const [userResults, setUserResults] = useState<UserProfile[]>([]);
@@ -111,8 +109,6 @@ export function ConversationList({
         setSearchMode("conversations");
         setSearchQuery("");
         setUserResults([]);
-
-        router.refresh();
       } catch (error) {
         console.error("Error creating conversation:", error);
         alert("Failed to start conversation. Please try again.");
@@ -121,7 +117,7 @@ export function ConversationList({
         setIsCreatingConversation(false);
       }
     },
-    [router, onConversationCreated]
+    [onConversationCreated]
   );
 
   const showingConversations = searchMode === "conversations";

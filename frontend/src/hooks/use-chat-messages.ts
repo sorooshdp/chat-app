@@ -48,10 +48,8 @@ interface UseChatMessagesReturn {
   handleSendMessage: (e: React.FormEvent<HTMLFormElement>) => Promise<void>;
   handleLoadMore: () => Promise<void>;
   handleRetry: (messageId: string) => Promise<void>;
-  handleDeleteFailed: (messageId: string) => void;
   loadInitialMessages: () => Promise<void>;
   typingTimeoutRef: React.MutableRefObject<NodeJS.Timeout | null>;
-  isTypingRef: React.MutableRefObject<boolean>;
   editingMessage: { id: string; content: string } | null;
   replyingTo: { id: string; senderName: string | null; content: string } | null;
   handleEditInit: (id: string, content: string) => void;
@@ -245,8 +243,8 @@ export function useChatMessages({
 
         const sentMessage = await sendMessage(conversationId, content, token, parentId);
 
-        // Replace ONLY the temp message. If the socket already inserted the
-        // real one, we let the socket handler own it (see note in the review).
+        // Replace only the temp message; if the socket already inserted the
+        // real one, the socket handler owns it.
         setMessages((prev) =>
           prev.map((msg) => {
             if (msg.id !== tempId) return msg;
@@ -330,10 +328,6 @@ export function useChatMessages({
     [conversationId, messages],
   );
 
-  const handleDeleteFailed = useCallback((messageId: string): void => {
-    setMessages((prev) => prev.filter((msg) => msg.id !== messageId));
-  }, []);
-
   return {
     messages,
     setMessages,
@@ -345,10 +339,8 @@ export function useChatMessages({
     handleSendMessage,
     handleLoadMore,
     handleRetry,
-    handleDeleteFailed,
     loadInitialMessages,
     typingTimeoutRef,
-    isTypingRef,
     editingMessage,
     replyingTo,
     handleEditInit,

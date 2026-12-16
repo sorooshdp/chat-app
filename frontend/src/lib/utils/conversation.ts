@@ -44,6 +44,14 @@ function preferConversation(
   return candidateTime > currentTime;
 }
 
+/** A duplicate DM created by an older backend: adopt the row with history. */
+function adoptsIncoming(
+  existing: ConversationWithDetails,
+  incoming: ConversationWithDetails,
+): boolean {
+  return !existing.last_message && incoming.last_message !== null;
+}
+
 /**
  * Add a conversation, or replace the row that already represents the same
  * chat. Used for both the HTTP create response and `conversation:new` events
@@ -66,9 +74,7 @@ export function upsertConversation(
   );
   if (byChat !== -1) {
     const existing = conversations[byChat]!;
-    // A duplicate DM created by an older backend: keep the row that already
-    // has history instead of adding a second one for the same person.
-    if (!existing.last_message && incoming.last_message) {
+    if (adoptsIncoming(existing, incoming)) {
       const next = [...conversations];
       next[byChat] = incoming;
       return dedupeConversations(next);
@@ -77,6 +83,19 @@ export function upsertConversation(
   }
 
   return dedupeConversations([incoming, ...conversations]);
+}
+
+/**
+ * The id of the row that `upsertConversation` keeps for `incoming`, so callers
+ * can select it without duplicating the replacement rules.
+ */
+export function survivingConversationId(
+  conversations: ConversationWithDetails[],
+  incoming: ConversationWithDetails,
+): number {
+  const existing = findConversation(conversations, incoming);
+  if (!existing) return incoming.id;
+  return adoptsIncoming(existing, incoming) ? incoming.id : existing.id;
 }
 
 /** Find the row that represents the same chat as `incoming`. */
@@ -116,11 +135,6 @@ export function dedupeConversations(
 export function getDisplayName(conversation: ConversationWithDetails): string {
   if (conversation.type === "group" && conversation.name) {
     return conversation.name;
-  }
-
-  const firstParticipant = conversation.participants[0];
-  if (conversation.participants.length === 1 && firstParticipant?.user.name) {
-    return firstParticipant.user.name;
   }
 
   const names = conversation.participants

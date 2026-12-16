@@ -4,6 +4,7 @@ import {
   findConversation,
   getDisplayName,
   isSameId,
+  survivingConversationId,
   upsertConversation,
 } from "@/lib/utils/conversation";
 import type { ConversationWithDetails } from "@/lib/types/api";
@@ -172,6 +173,28 @@ describe("findConversation", () => {
     const incoming = makeConversation({ id: 99, names: ["Bob"] });
 
     expect(findConversation([existing], incoming)).toBe(existing);
+  });
+});
+
+describe("survivingConversationId", () => {
+  it("keeps the existing row's id when the DM already has history", () => {
+    const existing = makeConversation({
+      id: 10,
+      names: ["Bob"],
+      last_message: {
+        content: "hello",
+        created_at: "2025-01-02T00:00:00.000Z",
+        sender_id: 1,
+      },
+    });
+    const incoming = makeConversation({ id: 99, names: ["Bob"] });
+
+    expect(survivingConversationId([existing], incoming)).toBe(10);
+  });
+
+  it("returns the incoming id when the list has no matching row", () => {
+    const incoming = makeConversation({ id: 99, names: ["Carol"] });
+    expect(survivingConversationId([], incoming)).toBe(99);
   });
 });
 

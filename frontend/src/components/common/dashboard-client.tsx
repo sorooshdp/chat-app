@@ -17,8 +17,8 @@ import { getAuthToken, getCurrentUserId, clearAuthToken } from "@/lib/utils/auth
 import { ApiError, fetchConversation, fetchConversations } from "@/lib/utils/api";
 import {
   dedupeConversations,
-  findConversation,
   isSameId,
+  survivingConversationId,
   upsertConversation,
 } from "@/lib/utils/conversation";
 
@@ -211,18 +211,10 @@ export function DashboardClient({ initialConversations = [] }: DashboardClientPr
   }, []);
 
   const handleConversationCreated = useCallback((newConversation: ConversationWithDetails): void => {
-    // The creator also receives `conversation:new` over the socket, an existing
-    // DM is returned as-is, and ids may be strings or numbers. Upserting keeps
-    // exactly one row per chat; activate whichever row the list actually kept.
-    const existing = findConversation(conversationsRef.current, newConversation);
-    // `upsertConversation` adopts the incoming row only when the existing one
-    // is empty and the incoming one has a message; activate the surviving id.
-    const activeId =
-      existing && existing.last_message === null && newConversation.last_message !== null
-        ? newConversation.id
-        : existing?.id ?? newConversation.id;
+    // The creator also receives `conversation:new` over the socket and an
+    // existing DM is returned as-is, so upsert keeps exactly one row per chat.
+    setActiveConversationId(survivingConversationId(conversationsRef.current, newConversation));
     setConversations((prev) => upsertConversation(prev, newConversation));
-    setActiveConversationId(activeId);
   }, []);
 
   return (

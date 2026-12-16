@@ -38,6 +38,10 @@ function serverMessage(overrides: Partial<MessageWithSender> = {}): MessageWithS
   } as MessageWithSender;
 }
 
+function submitEvent(): React.FormEvent<HTMLFormElement> {
+  return { preventDefault: vi.fn() } as unknown as React.FormEvent<HTMLFormElement>;
+}
+
 function renderUseChatMessages(overrides: Partial<Parameters<typeof useChatMessages>[0]> = {}) {
   const onScrollToBottom = vi.fn();
 
@@ -178,10 +182,6 @@ describe("handleInputChange", () => {
 });
 
 describe("handleSendMessage", () => {
-  function submitEvent() {
-    return { preventDefault: vi.fn() } as unknown as React.FormEvent<HTMLFormElement>;
-  }
-
   it("ignores empty input", async () => {
     const { result } = renderUseChatMessages();
 
@@ -203,7 +203,7 @@ describe("handleSendMessage", () => {
       await result.current.handleSendMessage(submitEvent());
     });
 
-expect(mockedSend).toHaveBeenCalledWith(10, "hi", "test-token", undefined);
+    expect(mockedSend).toHaveBeenCalledWith(10, "hi", "test-token", undefined);
     expect(result.current.messages).toHaveLength(1);
     expect(result.current.messages[0]?.id).toBe("99");
     expect(result.current.messages[0]?.isLocal).toBe(true);
@@ -272,9 +272,7 @@ describe("handleRetry", () => {
     const { result } = renderUseChatMessages();
     act(() => result.current.handleInputChange("retry me"));
     await act(async () => {
-      await result.current.handleSendMessage({
-        preventDefault: vi.fn(),
-      } as unknown as React.FormEvent<HTMLFormElement>);
+      await result.current.handleSendMessage(submitEvent());
     });
 
     const failedId = result.current.messages[0]!.id;
@@ -302,28 +300,6 @@ describe("handleRetry", () => {
     });
 
     expect(mockedSend).not.toHaveBeenCalled();
-  });
-});
-
-describe("handleDeleteFailed", () => {
-  it("removes the message from state", async () => {
-    mockedSend.mockRejectedValue(new Error("offline"));
-    vi.spyOn(console, "error").mockImplementation(() => {});
-
-    const { result } = renderUseChatMessages();
-    act(() => result.current.handleInputChange("delete me"));
-    await act(async () => {
-      await result.current.handleSendMessage({
-        preventDefault: vi.fn(),
-      } as unknown as React.FormEvent<HTMLFormElement>);
-    });
-
-    const failedId = result.current.messages[0]!.id;
-    act(() => {
-      result.current.handleDeleteFailed(failedId);
-    });
-
-    expect(result.current.messages).toEqual([]);
   });
 });
 

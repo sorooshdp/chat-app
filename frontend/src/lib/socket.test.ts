@@ -1,9 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
-/* ------------------------------------------------------------------ */
-/* Hoisted mock state                                                 */
-/* ------------------------------------------------------------------ */
-
 const mocks = vi.hoisted(() => {
   const handlers: Record<string, ((...args: unknown[]) => void)[]> = {};
   const anyHandlers: ((event: string, ...args: unknown[]) => void)[] = [];
@@ -75,10 +71,6 @@ vi.mock("socket.io-client", () => ({
 vi.mock("./utils/auth", () => ({
   getAuthToken: () => "fake.jwt.token",
 }));
-
-/* ------------------------------------------------------------------ */
-/* Tests                                                              */
-/* ------------------------------------------------------------------ */
 
 describe("socket", () => {
   beforeEach(() => {
