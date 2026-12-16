@@ -13,6 +13,31 @@ interface FetchMessagesResult {
 
 const API_URL = getApiBaseUrl();
 
+/** Error that keeps the HTTP status so callers can react to 401/403. */
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    public readonly status: number,
+  ) {
+    super(message);
+    this.name = "ApiError";
+  }
+}
+
+export async function fetchConversations(token: string): Promise<ConversationWithDetails[]> {
+  const response = await fetch(`${API_URL}/api/conversations`, {
+    headers: { Authorization: `Bearer ${token}` },
+    cache: "no-store",
+  });
+
+  if (!response.ok) {
+    throw new ApiError("Failed to fetch conversations", response.status);
+  }
+
+  const data = await response.json();
+  return Array.isArray(data.conversations) ? data.conversations : [];
+}
+
 export async function searchUsers(query: string, token: string): Promise<UserProfile[]> {
   if (query.trim().length < 2) return [];
 

@@ -1,0 +1,61 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { ApiError, fetchConversations } from "@/lib/utils/api";
+import type { ConversationWithDetails } from "@/lib/types/api";
+
+const fetchMock = vi.fn();
+
+vi.stubGlobal("fetch", fetchMock);
+
+function jsonResponse(body: unknown, status = 200): Response {
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    json: async () => body,
+  } as unknown as Response;
+}
+
+const conversation = {
+  id: 7,
+  created_at: "2025-01-01T00:00:00.000Z",
+  type: "dm",
+  name: null,
+  participants: [],
+  last_message: null,
+  unread_count: 0,
+} satisfies ConversationWithDetails;
+
+describe("fetchConversations", () => {
+  beforeEach(() => {
+    fetchMock.mockReset();
+  });
+
+  it("returns the conversation list and sends the token", async () => {
+    fetchMock.mockResolvedValue(jsonResponse({ conversations: [conversation] }));
+
+    await expect(fetchConversations("token-123")).resolves.toEqual([conversation]);
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      expect.stringContaining("/api/conversations"),
+      expect.objectContaining({
+        headers: { Authorization: "Bearer token-123" },
+        cache: "no-store",
+      }),
+    );
+  });
+
+  it("throws an ApiError with the status so callers can detect 401", async () => {
+    fetchMock.mockResolvedValue(jsonResponse({ error: "Unauthorized" }, 401));
+
+    await expect(fetchConversations("expired")).rejects.toMatchObject({
+      name: "ApiError",
+      status: 401,
+    });
+    await expect(fetchConversations("expired")).rejects.toBeInstanceOf(ApiError);
+  });
+
+  it("returns an empty list for an unexpected payload", async () => {
+    fetchMock.mockResolvedValue(jsonResponse({ conversations: null }));
+
+    await expect(fetchConversations("token-123")).resolves.toEqual([]);
+  });
+});

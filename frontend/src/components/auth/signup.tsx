@@ -2,7 +2,6 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { setAuthToken } from "@/lib/utils/auth";
@@ -16,7 +15,6 @@ import { SocialLoginButtons } from "./social-login-buttons";
 type Step = "EMAIL" | "PASSWORD";
 
 export default function SignUp() {
-  const router = useRouter();
   const [step, setStep] = useState<Step>("EMAIL");
   const [showPassword, setShowPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
@@ -45,7 +43,9 @@ export default function SignUp() {
 
       setAuthToken(data.token);
       setSuccess("Account created successfully. Redirecting...");
-      setTimeout(() => router.push("/dashboard"), 600);
+      // Full navigation so the cookie and middleware are applied before the
+      // dashboard's Server Component renders.
+      setTimeout(() => window.location.assign("/dashboard"), 600);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Signup failed");
     } finally {

@@ -2,7 +2,6 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { setAuthToken } from "@/lib/utils/auth";
@@ -13,7 +12,6 @@ import { LoginPromo } from "./login-promo";
 import { SocialLoginButtons } from "./social-login-buttons";
 
 export default function LogIn() {
-  const router = useRouter();
   const [showPassword, setShowPassword] = useState(false);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -41,7 +39,10 @@ export default function LogIn() {
 
       setAuthToken(data.token);
       setSuccess("Login successful. Redirecting...");
-      setTimeout(() => router.push("/dashboard"), 600);
+      // A full navigation makes sure the new cookie and middleware are
+      // applied before the dashboard renders. Client-side navigation here
+      // could race the cookie write and produce an RSC "Connection closed."
+      setTimeout(() => window.location.assign("/dashboard"), 600);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Login failed");
     } finally {

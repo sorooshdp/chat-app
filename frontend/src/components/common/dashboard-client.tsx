@@ -13,8 +13,8 @@ import {
   onPresenceOffline,
   onPresenceList,
 } from "@/lib/socket";
-import { getAuthToken, getCurrentUserId } from "@/lib/utils/auth";
-import { fetchConversation } from "@/lib/utils/api";
+import { getAuthToken, getCurrentUserId, clearAuthToken } from "@/lib/utils/auth";
+import { ApiError, fetchConversation, fetchConversations } from "@/lib/utils/api";
 import {
   dedupeConversations,
   findConversation,
@@ -23,13 +23,19 @@ import {
 } from "@/lib/utils/conversation";
 
 interface DashboardClientProps {
-  initialConversations: ConversationWithDetails[];
+  /** Optional seed, used by tests or future server-rendered entry points. */
+  initialConversations?: ConversationWithDetails[];
 }
 
-export function DashboardClient({ initialConversations }: DashboardClientProps): JSX.Element {
+export function DashboardClient({ initialConversations = [] }: DashboardClientProps): JSX.Element {
   const [conversations, setConversations] = useState<ConversationWithDetails[]>(() =>
     dedupeConversations(initialConversations),
   );
+  const [isLoadingConversations, setIsLoadingConversations] = useState(
+    () => initialConversations.length === 0,
+  );
+  const [conversationsError, setConversationsError] = useState<string | null>(null);
+  const [reloadConversationsKey, setReloadConversationsKey] = useState(0);
   const [activeConversationId, setActiveConversationId] = useState<number | null>(null);
   const [currentUserId, setCurrentUserId] = useState<number | null>(() => {
     try {
@@ -68,6 +74,56 @@ export function DashboardClient({ initialConversations }: DashboardClientProps):
     } catch (error) {
       console.error("Failed to get current user ID:", error);
     }
+  }, []);
+
+  // Load conversations in the browser. Doing this in the Server Component
+  // couples navigation to the API: a cold or slow backend can close the RSC
+  // stream ("Connection closed.") before the page renders.
+  useEffect(() => {
+    let cancelled = false;
+
+    const token = getAuthToken();
+    if (!token) {
+      window.location.replace("/login");
+      return;
+    }
+
+    setIsLoadingConversations(true);
+    setConversationsError(null);
+
+    fetchConversations(token)
+      .then((conversationsFromApi) => {
+        if (cancelled) return;
+
+        // Merge instead of replacing so a `conversation:new` event that
+        // arrives while this request is in flight is not lost.
+        setConversations((previous) =>
+          dedupeConversations([...conversationsFromApi, ...previous]),
+        );
+      })
+      .catch((error: unknown) => {
+        if (cancelled) return;
+
+        if (error instanceof ApiError && (error.status === 401 || error.status === 403)) {
+          clearAuthToken();
+          window.location.replace("/login");
+          return;
+        }
+
+        console.error("Failed to load conversations:", error);
+        setConversationsError("Could not load your conversations. The server may still be starting.");
+      })
+      .finally(() => {
+        if (!cancelled) setIsLoadingConversations(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [reloadConversationsKey]);
+
+  const handleRetryConversations = useCallback((): void => {
+    setReloadConversationsKey((key) => key + 1);
   }, []);
 
   useEffect(() => {
@@ -178,6 +234,9 @@ export function DashboardClient({ initialConversations }: DashboardClientProps):
         onConversationCreated={handleConversationCreated}
         onlineUsers={onlineUsers}
         isHidden={activeConversationId !== null}
+        isLoading={isLoadingConversations}
+        loadError={conversationsError}
+        onRetryLoad={handleRetryConversations}
       />
       <ChatWindow
         key={activeConversationId || "empty-chat"}

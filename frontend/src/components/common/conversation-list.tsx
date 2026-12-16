@@ -1,7 +1,7 @@
 "use client";
 
 import { JSX, useState, useEffect, useCallback, useRef } from "react";
-import { Search, Menu, Plus, LogOut } from "lucide-react";
+import { Search, Menu, Plus, LogOut, Loader2, RefreshCw } from "lucide-react";
 import { useRouter } from "next/navigation";
 import type { ConversationWithDetails, UserProfile } from "@/lib/types/api";
 import { ConversationItem } from "./conversation-item";
@@ -18,6 +18,9 @@ interface ConversationListProps {
   onConversationCreated: (conversation: ConversationWithDetails) => void;
   onlineUsers: Set<number>;
   isHidden?: boolean;
+  isLoading?: boolean;
+  loadError?: string | null;
+  onRetryLoad?: () => void;
 }
 
 export function ConversationList({
@@ -27,6 +30,9 @@ export function ConversationList({
   onConversationCreated,
   onlineUsers,
   isHidden = false,
+  isLoading = false,
+  loadError = null,
+  onRetryLoad,
 }: ConversationListProps): JSX.Element {
   const router = useRouter();
   const [searchQuery, setSearchQuery] = useState<string>("");
@@ -92,7 +98,7 @@ export function ConversationList({
 
         if (!token) {
           alert("Authentication error. Please log in again.")
-          router.push("/login");
+          window.location.assign("/login");
           return;
         }
         
@@ -124,7 +130,9 @@ export function ConversationList({
   const handleLogout = (): void => {
     disconnectSocket();
     clearAuthToken();
-    router.push("/login");
+    // A hard navigation drops all client state (socket, cached conversations)
+    // and lets the middleware see the cleared cookie.
+    window.location.assign("/login");
   };
 
   return (
@@ -200,7 +208,25 @@ export function ConversationList({
       <nav className="flex-1 overflow-y-auto">
         {showingConversations && (
           <>
-            {filteredConversations.length === 0 ? (
+            {isLoading ? (
+              <div className="flex flex-col items-center justify-center h-full px-4 text-center">
+                <Loader2 className="w-6 h-6 text-blue-400 animate-spin mb-3" />
+                <p className="text-slate-400 text-sm">Loading conversations...</p>
+              </div>
+            ) : loadError ? (
+              <div className="flex flex-col items-center justify-center h-full px-4 text-center">
+                <p className="text-slate-300 text-sm mb-3">{loadError}</p>
+                {onRetryLoad && (
+                  <button
+                    onClick={onRetryLoad}
+                    className="inline-flex items-center gap-2 px-3 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-sm font-medium transition-colors"
+                  >
+                    <RefreshCw className="w-4 h-4" />
+                    Try again
+                  </button>
+                )}
+              </div>
+            ) : filteredConversations.length === 0 ? (
               <div className="flex flex-col items-center justify-center h-full px-4 text-center">
                 <p className="text-slate-400 text-sm">
                   {searchQuery ? "No conversations found" : "No conversations yet"}
