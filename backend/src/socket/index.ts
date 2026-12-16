@@ -61,6 +61,19 @@ export function getOnlineUserIds(): number[] {
   return Array.from(onlineUsers.keys()).filter((userId) => isUserOnline(userId));
 }
 
+async function isConversationParticipant(
+  conversationId: number,
+  userId: number,
+): Promise<boolean> {
+  const { rows } = await db.query<{ id: number }>(
+    `SELECT id FROM conversation_participants
+     WHERE conversation_id = $1 AND user_id = $2
+     LIMIT 1`,
+    [conversationId, userId],
+  );
+  return rows.length > 0;
+}
+
 const allowedOrigins = (process.env.FRONTEND_URL || "http://localhost:3000,http://localhost:3001")
   .split(",")
   .map((origin) => origin.trim());
@@ -128,14 +141,7 @@ export function initializeSocket(httpServer: HTTPServer): SocketIOServer {
       if (!socket.user || !conversationId) return;
 
       try {
-        const { rows } = await db.query<{ id: number }>(
-          `SELECT id FROM conversation_participants
-           WHERE conversation_id = $1 AND user_id = $2
-           LIMIT 1`,
-          [conversationId, socket.user.id],
-        );
-
-        if (rows.length === 0) {
+        if (!(await isConversationParticipant(conversationId, socket.user.id))) {
           socket.emit("error", {
             message: "Not authorized to join this conversation",
           });
@@ -164,14 +170,11 @@ export function initializeSocket(httpServer: HTTPServer): SocketIOServer {
 
       const roomName = `conversation:${conversationId}`;
       try {
-        if (!socket.rooms.has(roomName)) {
-          const { rows } = await db.query<{ id: number }>(
-            `SELECT id FROM conversation_participants
-             WHERE conversation_id = $1 AND user_id = $2
-             LIMIT 1`,
-            [conversationId, socket.user.id],
-          );
-          if (rows.length === 0) return;
+        if (
+          !socket.rooms.has(roomName) &&
+          !(await isConversationParticipant(conversationId, socket.user.id))
+        ) {
+          return;
         }
 
         await db.query(

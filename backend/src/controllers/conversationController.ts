@@ -66,9 +66,11 @@ export class ConversationController {
         conversationId,
         conversation: newConversation,
       });
-    } catch (error: any) {
+    } catch (error) {
       console.error("Error creating conversation:", error);
-      res.status(400).json({ error: error.message || "Failed to create conversation" });
+      const message =
+        error instanceof Error ? error.message : "Failed to create conversation";
+      res.status(400).json({ error: message });
     }
   }
 
@@ -85,8 +87,8 @@ export class ConversationController {
         return;
       }
 
-      const conversationId = parseInt(conversationIdParam);
-      if (isNaN(conversationId)) {
+      const conversationId = Number.parseInt(conversationIdParam, 10);
+      if (Number.isNaN(conversationId)) {
         res.status(400).json({ error: "Invalid conversation ID" });
         return;
       }

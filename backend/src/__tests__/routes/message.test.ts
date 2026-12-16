@@ -245,7 +245,7 @@ describe('Message routes', () => {
       );
     });
 
-    it.each([['abc'], ['0'], ['-3'], ['7.5']])(
+    it.each(['abc', '0', '-3', '7.5'])(
       'rejects the invalid replyToId %s with 400',
       async (replyToId) => {
         const response = await request(app)

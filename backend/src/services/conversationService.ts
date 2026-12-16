@@ -64,9 +64,6 @@ const CONVERSATION_DETAILS_QUERY = `
 `;
 
 export class ConversationService {
-  /**
-   * Get conversations for a user with authorization check
-   */
   static async getUserConversations(userId: number): Promise<ConversationWithDetails[]> {
     try {
       const { rows } = await db.query<RawConversationRow>(
@@ -85,9 +82,6 @@ export class ConversationService {
     }
   }
 
-  /**
-   * Create a new conversation with participants (transactional)
-   */
   static async createConversation(
     creatorId: unknown,
     participantIds: unknown[],
@@ -196,9 +190,6 @@ export class ConversationService {
     return rows[0]?.conversation_id ?? null;
   }
 
-  /**
-   * Get a single conversation by ID with authorization check
-   */
   static async getConversationById(
     conversationId: number,
     userId: number,

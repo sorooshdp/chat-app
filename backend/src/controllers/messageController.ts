@@ -2,6 +2,7 @@ import { Response } from "express";
 import { AuthenticatedRequest } from "../middlewares/authMiddleware";
 import { MessageService } from "../services/messageService";
 import { emitNewMessage, emitConversationListUpdate, emitMessageUpdated, emitMessageDeleted } from "../socket";
+import type { MessageWithSender } from "../types/database";
 import { toPositiveInt } from "../utils/ids";
 
 /**
@@ -14,6 +15,17 @@ function parsePositiveInt(raw: unknown): number | undefined | null {
   if (raw === undefined || raw === null || raw === "") return undefined;
   if (typeof raw !== "number" && typeof raw !== "string") return null;
   return toPositiveInt(typeof raw === "string" ? raw.trim() : raw);
+}
+
+function conversationPreview(message: MessageWithSender) {
+  return {
+    id: message.id,
+    content: message.content,
+    created_at: message.created_at,
+    sender_id: message.sender_id,
+    reply_to: message.reply_to,
+    reply_to_id: message.reply_to_id,
+  };
 }
 
 export class MessageController {
@@ -29,16 +41,7 @@ export class MessageController {
       emitConversationListUpdate(
         participantIds,
         conversationId,
-        lastMessage
-          ? {
-              id: lastMessage.id,
-              content: lastMessage.content,
-              created_at: lastMessage.created_at,
-              sender_id: lastMessage.sender_id,
-              reply_to: lastMessage.reply_to,
-              reply_to_id: lastMessage.reply_to_id,
-            }
-          : null,
+        lastMessage ? conversationPreview(lastMessage) : null,
         { incrementUnread: false },
       );
     } catch (error) {
@@ -59,18 +62,18 @@ export class MessageController {
         return;
       }
 
-      const conversationId = parseInt(conversationIdParam);
+      const conversationId = Number.parseInt(conversationIdParam, 10);
 
-      if (isNaN(conversationId)) {
+      if (Number.isNaN(conversationId)) {
         res.status(400).json({ error: "Invalid conversation ID" });
         return;
       }
 
       // Parse pagination params (clamped to prevent resource exhaustion)
-      const rawLimit = parseInt(req.query.limit as string);
+      const rawLimit = Number.parseInt(req.query.limit as string, 10);
       const limit = Number.isNaN(rawLimit) ? 50 : Math.min(Math.max(rawLimit, 1), 100);
 
-      const rawBefore = parseInt(req.query.before as string);
+      const rawBefore = Number.parseInt(req.query.before as string, 10);
       const before = Number.isNaN(rawBefore) ? undefined : rawBefore;
 
       const messages = await MessageService.getConversationMessages(conversationId, req.user.id, limit, before);
@@ -101,7 +104,7 @@ export class MessageController {
       const conversationId = Number.parseInt(conversationIdParam, 10);
       const { content, replyToId } = req.body;
 
-      if (isNaN(conversationId)) {
+      if (Number.isNaN(conversationId)) {
         res.status(400).json({ error: "Invalid conversation ID" });
         return;
       }
@@ -130,14 +133,7 @@ export class MessageController {
       emitNewMessage(conversationId, message);
 
       const participantIds = await MessageService.getConversationParticipantIds(conversationId);
-      emitConversationListUpdate(participantIds, conversationId, {
-        id: message.id,
-        content: message.content,
-        created_at: message.created_at,
-        sender_id: message.sender_id,
-        reply_to: message.reply_to,
-        reply_to_id: message.reply_to_id,
-      });
+      emitConversationListUpdate(participantIds, conversationId, conversationPreview(message));
 
       res.status(201).json({ message });
     } catch (error) {
@@ -191,10 +187,10 @@ export class MessageController {
         res.status(401).json({ error: "Unauthorized" });
         return;
       }
-      const messageId = parseInt(req.params.messageId!);
-      const conversationId = parseInt(req.params.conversationId!);
+      const messageId = Number.parseInt(req.params.messageId ?? "", 10);
+      const conversationId = Number.parseInt(req.params.conversationId ?? "", 10);
 
-      if (isNaN(messageId) || isNaN(conversationId)) {
+      if (Number.isNaN(messageId) || Number.isNaN(conversationId)) {
         res.status(400).json({ error: "Invalid IDs" });
         return;
       }

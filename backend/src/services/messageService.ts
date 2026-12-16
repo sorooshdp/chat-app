@@ -17,8 +17,7 @@ interface RawMessageRow {
   reply_sender_name: string | null;
 }
 
-const MESSAGE_WITH_JOINS_SELECT = `
-  SELECT
+const MESSAGE_COLUMNS = `
     m.id,
     m.content,
     m.created_at,
@@ -31,33 +30,40 @@ const MESSAGE_WITH_JOINS_SELECT = `
     u.name AS sender_name,
     u.avatar_url AS sender_avatar_url,
     rm.content AS reply_content,
-    ru.name AS reply_sender_name
-  FROM messages m
+    ru.name AS reply_sender_name`;
+
+const MESSAGE_JOINS = `
   LEFT JOIN users u ON u.id = m.sender_id
   LEFT JOIN messages rm ON rm.id = m.reply_to_id
-  LEFT JOIN users ru ON ru.id = rm.sender_id
+  LEFT JOIN users ru ON ru.id = rm.sender_id`;
+
+const MESSAGE_WITH_JOINS_SELECT = `
+  SELECT ${MESSAGE_COLUMNS}
+  FROM messages m
+  ${MESSAGE_JOINS}
 `;
 
 export class MessageService {
-  /**
-   * Fetch messages for a conversation with sender details
-   */
-  static async getConversationMessages(
-    conversationId: number,
-    userId: number,
-    limit: number = 50,
-    before?: number,
-  ): Promise<MessageWithSender[]> {
-    const { rows: participantRows } = await db.query<{ id: number }>(
+  private static async assertParticipant(conversationId: number, userId: number): Promise<void> {
+    const { rows } = await db.query<{ id: number }>(
       `SELECT id FROM conversation_participants
        WHERE conversation_id = $1 AND user_id = $2
        LIMIT 1`,
       [conversationId, userId],
     );
 
-    if (participantRows.length === 0) {
+    if (rows.length === 0) {
       throw new Error("Unauthorized: Not a participant of this conversation");
     }
+  }
+
+  static async getConversationMessages(
+    conversationId: number,
+    userId: number,
+    limit: number = 50,
+    before?: number,
+  ): Promise<MessageWithSender[]> {
+    await this.assertParticipant(conversationId, userId);
 
     try {
       const params: unknown[] = [conversationId];
@@ -84,25 +90,13 @@ export class MessageService {
     }
   }
 
-  /**
-   * Send a message in a conversation
-   */
   static async sendMessage(
     conversationId: number,
     senderId: number,
     content: string,
     replyToId?: number,
   ): Promise<MessageWithSender> {
-    const { rows: participantRows } = await db.query<{ id: number }>(
-      `SELECT id FROM conversation_participants
-       WHERE conversation_id = $1 AND user_id = $2
-       LIMIT 1`,
-      [conversationId, senderId],
-    );
-
-    if (participantRows.length === 0) {
-      throw new Error("Unauthorized: Not a participant of this conversation");
-    }
+    await this.assertParticipant(conversationId, senderId);
 
     if (replyToId != null) {
       const { rows: parentRows } = await db.query<{ id: number }>(
@@ -124,24 +118,9 @@ export class MessageService {
            VALUES ($1, $2, $3, $4)
            RETURNING *
          )
-         SELECT
-           m.id,
-           m.content,
-           m.created_at,
-           m.sender_id,
-           m.conversation_id,
-           m.is_read,
-           m.is_edited,
-           m.is_deleted,
-           m.reply_to_id,
-           u.name AS sender_name,
-           u.avatar_url AS sender_avatar_url,
-           rm.content AS reply_content,
-           ru.name AS reply_sender_name
+         SELECT ${MESSAGE_COLUMNS}
          FROM inserted m
-         LEFT JOIN users u ON u.id = m.sender_id
-         LEFT JOIN messages rm ON rm.id = m.reply_to_id
-         LEFT JOIN users ru ON ru.id = rm.sender_id`,
+         ${MESSAGE_JOINS}`,
         [conversationId, senderId, content, replyToId ?? null],
       );
 
@@ -175,9 +154,6 @@ export class MessageService {
     return row ? this.formatMessage(row) : null;
   }
 
-  /**
-   * Get all participant user IDs for a conversation
-   */
   static async getConversationParticipantIds(conversationId: number): Promise<number[]> {
     try {
       const { rows } = await db.query<{ user_id: number }>(
@@ -207,24 +183,9 @@ export class MessageService {
            AND is_deleted = FALSE
          RETURNING *
        )
-       SELECT
-         m.id,
-         m.content,
-         m.created_at,
-         m.sender_id,
-         m.conversation_id,
-         m.is_read,
-         m.is_edited,
-         m.is_deleted,
-         m.reply_to_id,
-         u.name AS sender_name,
-         u.avatar_url AS sender_avatar_url,
-         rm.content AS reply_content,
-         ru.name AS reply_sender_name
+       SELECT ${MESSAGE_COLUMNS}
        FROM updated m
-       LEFT JOIN users u ON u.id = m.sender_id
-       LEFT JOIN messages rm ON rm.id = m.reply_to_id
-       LEFT JOIN users ru ON ru.id = rm.sender_id`,
+       ${MESSAGE_JOINS}`,
       [content, messageId, conversationId, senderId],
     );
 
