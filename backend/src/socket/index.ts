@@ -168,6 +168,16 @@ export function initializeSocket(httpServer: HTTPServer): SocketIOServer {
       const conversationId = parseConversationId(payload);
       if (!socket.user || !conversationId) return;
 
+      const rawUpTo =
+        typeof payload === "object" && payload !== null
+          ? (payload as Record<string, unknown>).upToMessageId
+          : undefined;
+      const requestedUpTo =
+        rawUpTo === undefined || rawUpTo === null ? null : toPositiveInt(rawUpTo);
+      if (rawUpTo !== undefined && rawUpTo !== null && requestedUpTo === null) {
+        return;
+      }
+
       const roomName = `conversation:${conversationId}`;
       try {
         if (
@@ -182,15 +192,19 @@ export function initializeSocket(httpServer: HTTPServer): SocketIOServer {
            SET is_read = TRUE
            WHERE conversation_id = $1
              AND sender_id <> $2
-             AND is_read = FALSE`,
-          [conversationId, socket.user.id],
+             AND is_read = FALSE
+             AND ($3::int IS NULL OR id <= $3)`,
+          [conversationId, socket.user.id, requestedUpTo],
         );
 
-        const { rows: maxRows } = await db.query<{ max_id: number | string | null }>(
-          `SELECT MAX(id) AS max_id FROM messages WHERE conversation_id = $1`,
-          [conversationId],
-        );
-        const upToMessageId = toPositiveInt(maxRows[0]?.max_id ?? null) ?? null;
+        let upToMessageId = requestedUpTo;
+        if (upToMessageId === null) {
+          const { rows: maxRows } = await db.query<{ max_id: number | string | null }>(
+            `SELECT MAX(id) AS max_id FROM messages WHERE conversation_id = $1`,
+            [conversationId],
+          );
+          upToMessageId = toPositiveInt(maxRows[0]?.max_id ?? null) ?? null;
+        }
 
         // Deliver to each participant's personal room rather than the
         // conversation room: the sender may be viewing another chat, and
