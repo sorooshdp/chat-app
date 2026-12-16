@@ -13,7 +13,6 @@ describe("MessageList", () => {
       sender: { id: 2, name: "Bob", avatar_url: null },
       status: "sent",
       isLocal: false,
-      is_read: true,
     }
   ];
 
@@ -90,7 +89,6 @@ describe("MessageList", () => {
         sender: { id: 2, name: "Bob", avatar_url: null },
         status: "sent",
         isLocal: false,
-        is_read: true,
       },
       {
         id: "8",
@@ -100,8 +98,6 @@ describe("MessageList", () => {
         sender: { id: 1, name: "Alice", avatar_url: null },
         status: "sent",
         isLocal: false,
-        is_read: true,
-        reply_to: null,
         reply_to_id: "7",
       },
     ];
@@ -123,7 +119,6 @@ describe("MessageList", () => {
         sender: { id: 2, name: "Bob", avatar_url: null },
         status: "sent",
         isLocal: false,
-        is_read: true,
         is_deleted: true,
       },
       {
@@ -134,7 +129,6 @@ describe("MessageList", () => {
         sender: { id: 1, name: "Alice", avatar_url: null },
         status: "sent",
         isLocal: false,
-        is_read: true,
         reply_to_id: "7",
       },
     ];
@@ -142,5 +136,85 @@ describe("MessageList", () => {
     render(<MessageList {...defaultProps} messages={messages} currentUserId={1} />);
 
     expect(screen.getAllByText("This message was deleted")).toHaveLength(2);
+  });
+
+  it("renders the unread divider before the first unread message", () => {
+    const messages: LocalMessage[] = [
+      {
+        id: "1",
+        content: "read message",
+        created_at: "2026-10-04T09:00:00Z",
+        sender_id: 2,
+        sender: { id: 2, name: "Bob", avatar_url: null },
+        status: "sent",
+        isLocal: false,
+      },
+      {
+        id: "2",
+        content: "new message",
+        created_at: "2026-10-04T09:01:00Z",
+        sender_id: 2,
+        sender: { id: 2, name: "Bob", avatar_url: null },
+        status: "sent",
+        isLocal: false,
+      },
+    ];
+
+    render(
+      <MessageList
+        {...defaultProps}
+        messages={messages}
+        unreadDividerId="2"
+      />,
+    );
+
+    const divider = screen.getByRole("separator", { name: "New messages" });
+    expect(divider).toBeInTheDocument();
+    const firstMessage = document.querySelector('[data-message-id="1"]');
+    const secondMessage = document.querySelector('[data-message-id="2"]');
+    expect(
+      firstMessage!.compareDocumentPosition(divider) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      divider.compareDocumentPosition(secondMessage!) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  it("derives double-check ticks from the shared read cursor for own messages", () => {
+    const messages: LocalMessage[] = [
+      {
+        id: "10",
+        content: "read own",
+        created_at: "2026-10-04T09:00:00Z",
+        sender_id: 1,
+        sender: { id: 1, name: "Alice", avatar_url: null },
+        status: "sent",
+        isLocal: false,
+      },
+      {
+        id: "11",
+        content: "unread own",
+        created_at: "2026-10-04T09:01:00Z",
+        sender_id: 1,
+        sender: { id: 1, name: "Alice", avatar_url: null },
+        status: "sent",
+        isLocal: false,
+      },
+    ];
+
+    const { container } = render(
+      <MessageList
+        {...defaultProps}
+        messages={messages}
+        currentUserId={1}
+        sharedReadCursor={10}
+      />,
+    );
+
+    const firstBubble = container.querySelector('[data-message-id="10"]')!;
+    const secondBubble = container.querySelector('[data-message-id="11"]')!;
+    expect(firstBubble.querySelectorAll("svg.lucide-check-check")).toHaveLength(1);
+    expect(secondBubble.querySelectorAll("svg.lucide-check-check")).toHaveLength(0);
+    expect(secondBubble.querySelectorAll("svg.lucide-check")).toHaveLength(1);
   });
 });

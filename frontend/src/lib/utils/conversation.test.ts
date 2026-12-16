@@ -1,8 +1,11 @@
 import { describe, it, expect } from "vitest";
 import {
+  applyReadReceipt,
   dedupeConversations,
   findConversation,
   getDisplayName,
+  getLastMessageSenderLabel,
+  getSharedReadCursor,
   isSameId,
   survivingConversationId,
   upsertConversation,
@@ -23,10 +26,17 @@ function makeConversation(
     name: null,
     type,
     participants: names.map((name, index) => ({
-      user: { id: index + 1, name, avatar_url: null },
-      joined_at: "2025-01-01T00:00:00.000Z",
+      user: { id: index + 1, name, avatar_url: null, status: null, last_seen: null },
+      role: "member",
+      last_read_message_id: 0,
     })),
+    viewer: {
+      user: { id: 99, name: "Viewer", avatar_url: null, status: null, last_seen: null },
+      role: "member",
+      last_read_message_id: 0,
+    },
     last_message: null,
+    unread_count: 0,
     ...rest,
   } as ConversationWithDetails;
 }
@@ -101,6 +111,8 @@ describe("upsertConversation", () => {
       participants: [
         {
           user: { id: 2, name: "Carol", avatar_url: null, status: "offline", last_seen: null },
+          role: "member",
+          last_read_message_id: 0,
         },
       ],
     });
@@ -219,5 +231,112 @@ describe("dedupeConversations", () => {
     const group = makeConversation({ id: 2, names: ["Alice", "Bob"], type: "group" });
 
     expect(dedupeConversations([dm, group])).toEqual([dm, group]);
+  });
+});
+
+describe("getSharedReadCursor", () => {
+  it("returns the minimum cursor across other participants", () => {
+    const conversation = makeConversation({ names: ["Alice", "Bob"] });
+    conversation.participants = [
+      {
+        user: { id: 1, name: "Alice", avatar_url: null, status: null, last_seen: null },
+        role: "member",
+        last_read_message_id: 12,
+      },
+      {
+        user: { id: 2, name: "Bob", avatar_url: null, status: null, last_seen: null },
+        role: "member",
+        last_read_message_id: 8,
+      },
+    ];
+
+    expect(getSharedReadCursor(conversation)).toBe(8);
+  });
+
+  it("returns null for a solo group so ticks stay single", () => {
+    const conversation = makeConversation({ names: [], type: "group", name: "Solo" });
+    expect(getSharedReadCursor(conversation)).toBeNull();
+  });
+});
+
+describe("getLastMessageSenderLabel", () => {
+  const conversation = makeConversation({
+    names: ["Alice", "Bob"],
+    type: "group",
+    name: "Team",
+    last_message: {
+      content: "hi",
+      created_at: "2025-01-01T00:00:00.000Z",
+      sender_id: 2,
+    },
+  });
+
+  it("labels the viewer's own message as You", () => {
+    const own = {
+      ...conversation,
+      last_message: { ...conversation.last_message!, sender_id: conversation.viewer.user.id },
+    };
+    expect(getLastMessageSenderLabel(own)).toBe("You");
+  });
+
+  it("uses the sender's participant name", () => {
+    expect(getLastMessageSenderLabel(conversation)).toBe("Bob");
+  });
+});
+
+describe("applyReadReceipt", () => {
+  it("advances the viewer cursor and clears unread count for own receipts", () => {
+    const conversation = makeConversation({
+      names: ["Alice"],
+      unread_count: 3,
+    });
+    const viewerId = conversation.viewer.user.id;
+
+    const result = applyReadReceipt(
+      [conversation],
+      { conversationId: conversation.id, readBy: viewerId, upToMessageId: 14 },
+      viewerId,
+    );
+
+    expect(result[0]?.unread_count).toBe(0);
+    expect(result[0]?.viewer.last_read_message_id).toBe(14);
+    expect(result[0]?.viewer_last_read_message_id).toBe(14);
+  });
+
+  it("advances the matching participant cursor for other receipts without moving backwards", () => {
+    const conversation = makeConversation({ names: ["Alice"] });
+    conversation.participants = [
+      {
+        user: { id: 1, name: "Alice", avatar_url: null, status: null, last_seen: null },
+        role: "member",
+        last_read_message_id: 10,
+      },
+    ];
+
+    const result = applyReadReceipt(
+      [conversation],
+      { conversationId: conversation.id, readBy: 1, upToMessageId: 9 },
+      99,
+    );
+
+    expect(result[0]?.participants[0]?.last_read_message_id).toBe(10);
+
+    const advanced = applyReadReceipt(
+      result,
+      { conversationId: conversation.id, readBy: 1, upToMessageId: 15 },
+      99,
+    );
+    expect(advanced[0]?.participants[0]?.last_read_message_id).toBe(15);
+  });
+
+  it("ignores receipts for another conversation", () => {
+    const conversation = makeConversation({ names: ["Alice"] });
+    const result = applyReadReceipt(
+      [conversation],
+      { conversationId: 999, readBy: 99, upToMessageId: 15 },
+      99,
+    );
+
+    expect(result[0]).toBe(conversation);
   });
 });

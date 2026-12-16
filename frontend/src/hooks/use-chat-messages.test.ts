@@ -32,7 +32,6 @@ function serverMessage(overrides: Partial<MessageWithSender> = {}): MessageWithS
     content: "hello",
     created_at: "2025-01-01T00:00:00.000Z",
     sender_id: 2,
-    is_read: false,
     sender: { id: 2, name: "Alice", avatar_url: null },
     ...overrides,
   } as MessageWithSender;

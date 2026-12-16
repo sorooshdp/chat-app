@@ -7,7 +7,10 @@ import { ChatWindow } from "@/components/common/chat-window";
 import type { ConversationWithDetails } from "@/lib/types/api";
 import {
   connectSocket,
+  onConversationDetails,
+  onConversationRemoved,
   onConversationUpdate,
+  onMessagesRead,
   onNewConversation,
   onPresenceOnline,
   onPresenceOffline,
@@ -16,6 +19,7 @@ import {
 import { getAuthToken, getCurrentUserId, clearAuthToken } from "@/lib/utils/auth";
 import { ApiError, fetchConversation, fetchConversations } from "@/lib/utils/api";
 import {
+  applyReadReceipt,
   dedupeConversations,
   isSameId,
   survivingConversationId,
@@ -181,6 +185,26 @@ export function DashboardClient({ initialConversations = [] }: DashboardClientPr
       setConversations((prev) => upsertConversation(prev, newConversation));
     });
 
+    const unsubscribeDetails = onConversationDetails((conversation) => {
+      setConversations((prev) => upsertConversation(prev, conversation));
+    });
+
+    const unsubscribeRemoved = onConversationRemoved((event) => {
+      setConversations((prev) =>
+        prev.filter((conversation) => !isSameId(conversation.id, event.conversationId)),
+      );
+      setActiveConversationId((current) =>
+        isSameId(current, event.conversationId) ? null : current,
+      );
+      if (isSameId(readingConversationIdRef.current, event.conversationId)) {
+        readingConversationIdRef.current = null;
+      }
+    });
+
+    const unsubscribeRead = onMessagesRead((event) => {
+      setConversations((prev) => applyReadReceipt(prev, event, currentUserId));
+    });
+
     const unsubscribeList = onPresenceList((event) => {
       setOnlineUsers(new Set(event.onlineUserIds));
     });
@@ -200,6 +224,9 @@ export function DashboardClient({ initialConversations = [] }: DashboardClientPr
     return () => {
       unsubscribeUpdate();
       unsubscribeNew();
+      unsubscribeDetails();
+      unsubscribeRemoved();
+      unsubscribeRead();
       unsubscribeList();
       unsubscribeOnline();
       unsubscribeOffline();
@@ -210,10 +237,44 @@ export function DashboardClient({ initialConversations = [] }: DashboardClientPr
     setActiveConversationId(conversationId);
   }, []);
 
-  const handleConversationRead = useCallback((conversationId: number): void => {
+  const handleConversationRead = useCallback(
+    (conversationId: number, upToMessageId: number): void => {
+      setConversations((prev) =>
+        prev.map((c) => {
+          if (!isSameId(c.id, conversationId)) return c;
+          const cursor = Math.max(
+            Number(c.viewer.last_read_message_id) || 0,
+            upToMessageId,
+          );
+          return {
+            ...c,
+            unread_count: 0,
+            viewer: { ...c.viewer, last_read_message_id: cursor },
+            viewer_last_read_message_id: cursor,
+          };
+        }),
+      );
+    },
+    [],
+  );
+
+  const handleConversationUpdated = useCallback(
+    (updated: ConversationWithDetails): void => {
+      setConversations((prev) => upsertConversation(prev, updated));
+    },
+    [],
+  );
+
+  const handleConversationRemoved = useCallback((conversationId: number): void => {
     setConversations((prev) =>
-      prev.map((c) => (isSameId(c.id, conversationId) ? { ...c, unread_count: 0 } : c)),
+      prev.filter((conversation) => !isSameId(conversation.id, conversationId)),
     );
+    setActiveConversationId((current) =>
+      isSameId(current, conversationId) ? null : current,
+    );
+    if (isSameId(readingConversationIdRef.current, conversationId)) {
+      readingConversationIdRef.current = null;
+    }
   }, []);
 
   const handleReadingChange = useCallback((conversationId: number, reading: boolean): void => {
@@ -252,7 +313,10 @@ export function DashboardClient({ initialConversations = [] }: DashboardClientPr
         conversation={activeConversation}
         onClose={() => setActiveConversationId(null)}
         isOtherUserOnline={isOtherUserOnline}
+        onlineUsers={onlineUsers}
         onConversationRead={handleConversationRead}
+        onConversationUpdated={handleConversationUpdated}
+        onConversationRemoved={handleConversationRemoved}
         onReadingChange={handleReadingChange}
       />
     </div>

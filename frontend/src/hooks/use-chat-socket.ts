@@ -9,9 +9,7 @@ import {
   onNewMessage,
   onTypingStart,
   onTypingStop,
-  onMessagesRead,
   TypingEvent,
-  MessagesReadEvent,
   onMessageUpdated,
   onMessageDeleted,
 } from "@/lib/socket";
@@ -55,7 +53,6 @@ export function useChatSocket({
         },
         status: "sent",
         isLocal: false,
-        is_read: false,
         is_edited: false,
         is_deleted: false,
         reply_to: newMsg.reply_to ?? null,
@@ -156,24 +153,10 @@ export function useChatSocket({
       });
     });
 
-    const unsubscribeMessagesRead = onMessagesRead((event: MessagesReadEvent) => {
-      if (event.conversationId !== conversationId) return;
-      const upTo = event.upToMessageId;
-      setMessages((prev) =>
-        prev.map((msg) => {
-          if (msg.sender_id !== currentUserId) return msg;
-          // Older servers omit upToMessageId; treat that as "everything".
-          if (upTo != null && Number(msg.id) > upTo) return msg;
-          return { ...msg, is_read: true };
-        }),
-      );
-    });
-
     return () => {
       unsubscribe();
       unsubscribeTypingStart();
       unsubscribeTypingStop();
-      unsubscribeMessagesRead();
       unsubscribeUpdate();
       unsubscribeDelete();
       leaveConversation(conversationId);

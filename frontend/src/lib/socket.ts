@@ -43,6 +43,10 @@ export interface MessagesReadEvent {
   upToMessageId?: number | null;
 }
 
+export interface ConversationRemovedEvent {
+  conversationId: number;
+}
+
 let socket: Socket | null = null;
 
 /**
@@ -243,6 +247,18 @@ export function onNewConversation(
   callback: (conversation: ConversationWithDetails) => void,
 ): () => void {
   return subscribe("conversation:new", callback);
+}
+
+export function onConversationDetails(
+  callback: (conversation: ConversationWithDetails) => void,
+): () => void {
+  return subscribe("conversation:details", callback);
+}
+
+export function onConversationRemoved(
+  callback: (event: ConversationRemovedEvent) => void,
+): () => void {
+  return subscribe("conversation:removed", callback);
 }
 
 export function onPresenceOnline(callback: (event: PresenceEvent) => void): () => void {

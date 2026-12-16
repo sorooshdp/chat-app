@@ -19,7 +19,6 @@ export interface LocalMessage {
   };
   status: MessageStatus;
   isLocal: boolean;
-  is_read: boolean;
   is_edited?: boolean;
   is_deleted?: boolean;
   reply_to?: { content: string | null; sender: { name: string | null } } | null;
@@ -29,6 +28,13 @@ export interface LocalMessage {
 interface MessageListProps {
   messages: LocalMessage[];
   currentUserId: number | null;
+  /**
+   * Highest own-message id that every other participant has read. Null when
+   * there is nobody else (solo group), which keeps ticks on a single check.
+   */
+  sharedReadCursor?: number | null;
+  /** First unread message id, rendered with a "New messages" divider. */
+  unreadDividerId?: string | null;
   isLoading: boolean;
   hasMoreMessages: boolean;
   isLoadingMore: boolean;
@@ -51,6 +57,8 @@ export const MessageList = forwardRef<HTMLDivElement, MessageListProps>(function
   {
     messages,
     currentUserId,
+    sharedReadCursor = null,
+    unreadDividerId = null,
     isLoading,
     hasMoreMessages,
     isLoadingMore,
@@ -128,25 +136,41 @@ export const MessageList = forwardRef<HTMLDivElement, MessageListProps>(function
 
         {messages.map((message) => {
           const isOwnMessage = currentUserId !== null && message.sender_id === currentUserId;
+          const messageId = Number(message.id);
+          const isRead =
+            sharedReadCursor !== null &&
+            Number.isSafeInteger(messageId) &&
+            messageId > 0 &&
+            messageId <= sharedReadCursor;
 
           return (
-            <MessageBubble
-              key={message.id}
-              id={message.id}
-              content={message.content}
-              createdAt={message.created_at}
-              senderName={message.sender.name}
-              isOwnMessage={isOwnMessage}
-              status={message.status}
-              isRead={message.is_read}
-              isEdited={message.is_edited ?? false}
-              isDeleted={message.is_deleted ?? false}
-              replyTo={resolveReplyPreview(message, messagesById)}
-              onRetry={onRetry}
-              onDelete={onDelete}
-              onEdit={onEdit}
-              onReply={onReply}
-            />
+            <div key={message.id}>
+              {unreadDividerId === message.id && (
+                <div className="flex items-center gap-3 my-4" role="separator" aria-label="New messages">
+                  <div className="h-px flex-1 bg-blue-500/40" />
+                  <span className="text-xs font-medium uppercase tracking-wide text-blue-400">
+                    New messages
+                  </span>
+                  <div className="h-px flex-1 bg-blue-500/40" />
+                </div>
+              )}
+              <MessageBubble
+                id={message.id}
+                content={message.content}
+                createdAt={message.created_at}
+                senderName={message.sender.name}
+                isOwnMessage={isOwnMessage}
+                status={message.status}
+                isRead={isRead}
+                isEdited={message.is_edited ?? false}
+                isDeleted={message.is_deleted ?? false}
+                replyTo={resolveReplyPreview(message, messagesById)}
+                onRetry={onRetry}
+                onDelete={onDelete}
+                onEdit={onEdit}
+                onReply={onReply}
+              />
+            </div>
           );
         })}
         {isTyping && <TypingIndicator />}

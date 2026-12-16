@@ -143,3 +143,83 @@ export function getDisplayName(conversation: ConversationWithDetails): string {
 
   return names.length > 0 ? names.join(", ") : "Unknown";
 }
+
+/**
+ * A message is read by everyone when every other participant's read cursor is
+ * at or past it. Returns null for a group with no other members so own
+ * messages stay on a single check.
+ */
+export function getSharedReadCursor(conversation: ConversationWithDetails): number | null {
+  if (conversation.participants.length === 0) return null;
+
+  return conversation.participants.reduce((lowest, participant) => {
+    const cursor = Number(participant.last_read_message_id) || 0;
+    return Math.min(lowest, cursor);
+  }, Number.MAX_SAFE_INTEGER);
+}
+
+/** Sender label shown before a group's last-message preview. */
+export function getLastMessageSenderLabel(conversation: ConversationWithDetails): string | null {
+  const lastMessage = conversation.last_message;
+  if (!lastMessage) return null;
+
+  if (isSameId(lastMessage.sender_id, conversation.viewer.user.id)) {
+    return "You";
+  }
+
+  const sender = conversation.participants.find((participant) =>
+    isSameId(participant.user.id, lastMessage.sender_id),
+  );
+  return sender?.user.name ?? "Unknown";
+}
+
+export interface ReadReceiptEvent {
+  conversationId: number;
+  readBy: number;
+  upToMessageId?: number | null;
+}
+
+/**
+ * Apply a `messages:read` event to the conversation list.
+ *
+ * Own receipts advance the viewer cursor and clear their unread count. Other
+ * participants' receipts advance that participant's cursor, which feeds the
+ * double-check calculation.
+ */
+export function applyReadReceipt(
+  conversations: ConversationWithDetails[],
+  event: ReadReceiptEvent,
+  currentUserId: number | null,
+): ConversationWithDetails[] {
+  return conversations.map((conversation) => {
+    if (!isSameId(conversation.id, event.conversationId)) return conversation;
+
+    const upTo = event.upToMessageId;
+    const isSelf = isSameId(event.readBy, currentUserId);
+
+    if (isSelf) {
+      const currentCursor = Number(conversation.viewer.last_read_message_id) || 0;
+      const nextCursor = upTo != null ? Math.max(currentCursor, Number(upTo)) : Number.MAX_SAFE_INTEGER;
+      return {
+        ...conversation,
+        unread_count: 0,
+        viewer: {
+          ...conversation.viewer,
+          last_read_message_id: nextCursor,
+        },
+        viewer_last_read_message_id: nextCursor,
+      };
+    }
+
+    return {
+      ...conversation,
+      participants: conversation.participants.map((participant) => {
+        if (!isSameId(participant.user.id, event.readBy)) return participant;
+        const currentCursor = Number(participant.last_read_message_id) || 0;
+        const nextCursor =
+          upTo != null ? Math.max(currentCursor, Number(upTo)) : Number.MAX_SAFE_INTEGER;
+        return { ...participant, last_read_message_id: nextCursor };
+      }),
+    };
+  });
+}

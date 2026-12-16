@@ -25,23 +25,31 @@ interface CountableMessage {
 }
 
 interface ReadableMessage extends CountableMessage {
-  is_read?: boolean;
+  is_deleted?: boolean;
 }
 
 /**
  * The oldest unread message from someone else, used as the initial scroll
  * target when opening a conversation with unseen messages.
+ *
+ * `lastReadMessageId` is the viewer's per-participant read cursor; every
+ * message with an id above it and a different sender is unread.
  */
 export function firstUnreadMessageId<T extends ReadableMessage>(
   messages: readonly T[],
   currentUserId: number | null,
+  lastReadMessageId: number = 0,
 ): string | null {
   if (currentUserId === null) return null;
 
-  const unread = messages.find(
-    (message) =>
-      !message.isLocal && message.sender_id !== currentUserId && message.is_read === false,
-  );
+  const unread = messages.find((message) => {
+    if (message.isLocal) return false;
+    if (message.sender_id === currentUserId) return false;
+    if (message.is_deleted) return false;
+
+    const messageId = Number(message.id);
+    return Number.isSafeInteger(messageId) && messageId > lastReadMessageId;
+  });
   return unread?.id ?? null;
 }
 

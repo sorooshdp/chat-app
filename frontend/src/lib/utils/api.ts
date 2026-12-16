@@ -52,6 +52,19 @@ export async function searchUsers(query: string, token: string): Promise<UserPro
   return data.users;
 }
 
+async function throwApiError(response: Response, fallback: string): Promise<never> {
+  let message = fallback;
+  try {
+    const data = await response.json();
+    if (data && typeof data.error === "string" && data.error.trim()) {
+      message = data.error;
+    }
+  } catch {
+    // Non-JSON error body; keep the fallback message.
+  }
+  throw new ApiError(message, response.status);
+}
+
 export async function createConversation(participantId: number, token: string): Promise<CreateConversationResponse> {
   const response = await fetch(`${API_URL}/api/conversations`, {
     method: "POST",
@@ -65,8 +78,89 @@ export async function createConversation(participantId: number, token: string): 
     }),
   });
 
-  if (!response.ok) throw new Error("Failed to create conversation");
+  if (!response.ok) await throwApiError(response, "Failed to create conversation");
   return response.json();
+}
+
+export async function createGroupConversation(
+  name: string,
+  participantIds: number[],
+  token: string,
+): Promise<CreateConversationResponse> {
+  const response = await fetch(`${API_URL}/api/conversations`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${token}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      type: "group",
+      name,
+      participantIds,
+    }),
+  });
+
+  if (!response.ok) await throwApiError(response, "Failed to create group");
+  return response.json();
+}
+
+export async function renameConversation(
+  conversationId: number,
+  name: string,
+  token: string,
+): Promise<ConversationWithDetails> {
+  const response = await fetch(`${API_URL}/api/conversations/${conversationId}`, {
+    method: "PATCH",
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ name }),
+  });
+
+  if (!response.ok) await throwApiError(response, "Failed to rename group");
+  const data = await response.json();
+  return data.conversation as ConversationWithDetails;
+}
+
+export async function addConversationParticipants(
+  conversationId: number,
+  participantIds: number[],
+  token: string,
+): Promise<ConversationWithDetails> {
+  const response = await fetch(`${API_URL}/api/conversations/${conversationId}/participants`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ participantIds }),
+  });
+
+  if (!response.ok) await throwApiError(response, "Failed to add members");
+  const data = await response.json();
+  return data.conversation as ConversationWithDetails;
+}
+
+export async function removeConversationParticipant(
+  conversationId: number,
+  userId: number,
+  token: string,
+): Promise<ConversationWithDetails | null> {
+  const response = await fetch(
+    `${API_URL}/api/conversations/${conversationId}/participants/${userId}`,
+    {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${token}` },
+    },
+  );
+
+  if (!response.ok) await throwApiError(response, "Failed to remove member");
+  const data = await response.json();
+  return (data.conversation as ConversationWithDetails | undefined) ?? null;
+}
+
+export async function deleteConversation(conversationId: number, token: string): Promise<void> {
+  const response = await fetch(`${API_URL}/api/conversations/${conversationId}`, {
+    method: "DELETE",
+    headers: { Authorization: `Bearer ${token}` },
+  });
+
+  if (!response.ok) await throwApiError(response, "Failed to delete group");
 }
 
 export async function fetchMessages(

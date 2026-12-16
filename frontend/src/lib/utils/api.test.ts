@@ -20,6 +20,17 @@ const conversation = {
   type: "dm",
   name: null,
   participants: [],
+  viewer: {
+    user: {
+      id: 1,
+      name: "Alice",
+      avatar_url: null,
+      status: null,
+      last_seen: null,
+    },
+    role: "member",
+    last_read_message_id: 0,
+  },
   last_message: null,
   unread_count: 0,
 } satisfies ConversationWithDetails;

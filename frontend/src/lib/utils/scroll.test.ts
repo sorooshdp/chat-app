@@ -5,7 +5,7 @@ function message(
   id: string,
   createdAt: string,
   senderId: number,
-  extra?: { isLocal?: boolean; is_read?: boolean },
+  extra?: { isLocal?: boolean; is_deleted?: boolean },
 ) {
   return {
     id,
@@ -43,33 +43,35 @@ describe("firstUnreadMessageId", () => {
   const other = 2;
 
   it("returns null without a current user or unread messages", () => {
-    const messages = [message("1", "2026-01-01T10:00:00.000Z", other, { is_read: false })];
+    const messages = [message("1", "2026-01-01T10:00:00.000Z", other)];
     expect(firstUnreadMessageId(messages, null)).toBeNull();
     expect(
       firstUnreadMessageId(
-        [message("1", "2026-01-01T10:00:00.000Z", other, { is_read: true })],
+        [message("1", "2026-01-01T10:00:00.000Z", other)],
         me,
+        1,
       ),
     ).toBeNull();
   });
 
-  it("returns the oldest unread message from someone else", () => {
+  it("returns the oldest message above the cursor from someone else", () => {
     const messages = [
-      message("1", "2026-01-01T10:00:00.000Z", other, { is_read: true }),
-      message("2", "2026-01-01T10:01:00.000Z", other, { is_read: false }),
-      message("3", "2026-01-01T10:02:00.000Z", other, { is_read: false }),
+      message("1", "2026-01-01T10:00:00.000Z", other),
+      message("2", "2026-01-01T10:01:00.000Z", other),
+      message("3", "2026-01-01T10:02:00.000Z", other),
     ];
-    expect(firstUnreadMessageId(messages, me)).toBe("2");
+    expect(firstUnreadMessageId(messages, me, 1)).toBe("2");
   });
 
-  it("ignores own, local and already-read messages", () => {
+  it("ignores own, local, deleted and already-read messages", () => {
     const messages = [
-      message("1", "2026-01-01T10:00:00.000Z", me, { is_read: false }),
-      message("temp-2", "2026-01-01T10:01:00.000Z", other, { isLocal: true, is_read: false }),
-      message("3", "2026-01-01T10:02:00.000Z", other, { is_read: true }),
-      message("4", "2026-01-01T10:03:00.000Z", other, { is_read: false }),
+      message("1", "2026-01-01T10:00:00.000Z", other),
+      message("2", "2026-01-01T10:01:00.000Z", me),
+      message("temp-3", "2026-01-01T10:02:00.000Z", other, { isLocal: true }),
+      message("4", "2026-01-01T10:03:00.000Z", other, { is_deleted: true }),
+      message("5", "2026-01-01T10:04:00.000Z", other),
     ];
-    expect(firstUnreadMessageId(messages, me)).toBe("4");
+    expect(firstUnreadMessageId(messages, me, 1)).toBe("5");
   });
 });
 

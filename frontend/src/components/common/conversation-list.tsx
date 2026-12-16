@@ -1,10 +1,11 @@
 "use client";
 
 import { JSX, useState, useEffect, useCallback, useRef } from "react";
-import { Search, Menu, Plus, LogOut, Loader2, RefreshCw } from "lucide-react";
+import { Search, Menu, Plus, LogOut, Loader2, RefreshCw, Users } from "lucide-react";
 import type { ConversationWithDetails, UserProfile } from "@/lib/types/api";
 import { ConversationItem } from "./conversation-item";
 import { UserSearchItem } from "./user-search-item";
+import { CreateGroupDialog } from "./create-group-dialog";
 import { getAuthToken, clearAuthToken } from "@/lib/utils/auth";
 import { getDisplayName, isSameId } from "@/lib/utils/conversation";
 import { searchUsers, createConversation } from "@/lib/utils/api";
@@ -38,6 +39,7 @@ export function ConversationList({
   const [userResults, setUserResults] = useState<UserProfile[]>([]);
   const [isSearching, setIsSearching] = useState<boolean>(false);
   const [isCreatingConversation, setIsCreatingConversation] = useState<boolean>(false);
+  const [isCreateGroupOpen, setIsCreateGroupOpen] = useState<boolean>(false);
   // State updates are async, so a double click can fire two create requests
   // before the button is disabled. The ref blocks the second one immediately.
   const creatingConversationRef = useRef<boolean>(false);
@@ -118,6 +120,16 @@ export function ConversationList({
       }
     },
     [onConversationCreated]
+  );
+
+  const handleGroupCreated = useCallback(
+    (conversation: ConversationWithDetails): void => {
+      onConversationCreated(conversation);
+      setSearchMode("conversations");
+      setSearchQuery("");
+      setUserResults([]);
+    },
+    [onConversationCreated],
   );
 
   const showingConversations = searchMode === "conversations";
@@ -231,7 +243,8 @@ export function ConversationList({
             ) : (
               <ul className="px-2">
                 {filteredConversations.map((conversation) => {
-                  const otherUserId = conversation.participants[0]?.user.id;
+                  const isGroup = conversation.type === "group";
+                  const otherUserId = isGroup ? null : conversation.participants[0]?.user.id;
                   const isOnline = otherUserId != null ? onlineUsers.has(Number(otherUserId)) : false;
 
                   return (
@@ -250,6 +263,17 @@ export function ConversationList({
         )}
         {showingUsers && (
           <>
+            <div className="px-2 pb-3">
+              <button
+                type="button"
+                onClick={() => setIsCreateGroupOpen(true)}
+                disabled={isCreatingConversation}
+                className="flex w-full items-center justify-center gap-2 rounded-xl border border-dashed border-slate-700 px-3 py-2 text-sm font-medium text-slate-300 transition hover:border-blue-600 hover:bg-blue-900/30 hover:text-white disabled:opacity-50"
+              >
+                <Users className="h-4 w-4 text-blue-400" />
+                New group
+              </button>
+            </div>
             {isSearching ? (
               <div className="px-2 space-y-2">
                 {[...Array(4)].map((_, i) => (
@@ -283,6 +307,12 @@ export function ConversationList({
           </>
         )}
       </nav>
+
+      <CreateGroupDialog
+        open={isCreateGroupOpen}
+        onClose={() => setIsCreateGroupOpen(false)}
+        onCreated={handleGroupCreated}
+      />
     </aside>
   );
 }

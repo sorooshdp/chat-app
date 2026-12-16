@@ -23,7 +23,6 @@ function toLocalMessage(msg: MessageWithSender): LocalMessage {
     sender: msg.sender,
     status: "sent",
     isLocal: false,
-    is_read: msg.is_read,
     is_edited: msg.is_edited ?? false,
     is_deleted: msg.is_deleted ?? false,
     reply_to: msg.reply_to ?? null,
@@ -224,7 +223,6 @@ export function useChatMessages({
         sender: { id: currentUserId, name: null, avatar_url: null },
         status: "sending",
         isLocal: true,
-        is_read: false,
         reply_to: replyingTo ? { content: replyingTo.content, sender: { name: replyingTo.senderName } } : null,
         reply_to_id: parentId ?? null,
       };

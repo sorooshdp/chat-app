@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useCallback, useMemo, useState } fr
 import type { JSX } from "react";
 import { ArrowDown } from "lucide-react";
 import type { ConversationWithDetails } from "@/lib/types/api";
-import { getDisplayName } from "@/lib/utils/conversation";
+import { getDisplayName, getSharedReadCursor } from "@/lib/utils/conversation";
 import {
   countUnseenMessages,
   firstUnreadMessageId,
@@ -12,13 +12,17 @@ import {
 } from "@/lib/utils/scroll";
 import { markConversationRead } from "@/lib/socket";
 import { ChatHeader, MessageList, MessageInput, type LocalMessage } from "@/components/chat";
+import { GroupInfoPanel } from "@/components/chat/group-info-panel";
 import { useCurrentUser, useChatMessages, useChatSocket } from "@/hooks";
 
 interface ChatWindowProps {
   conversation: ConversationWithDetails | null;
   onClose: () => void;
   isOtherUserOnline?: boolean;
-  onConversationRead?: (conversationId: number) => void;
+  onlineUsers?: Set<number>;
+  onConversationRead?: (conversationId: number, upToMessageId: number) => void;
+  onConversationUpdated?: (conversation: ConversationWithDetails) => void;
+  onConversationRemoved?: (conversationId: number) => void;
   onReadingChange?: (conversationId: number, reading: boolean) => void;
 }
 
@@ -32,7 +36,10 @@ export function ChatWindow({
   conversation,
   onClose,
   isOtherUserOnline = false,
+  onlineUsers,
   onConversationRead,
+  onConversationUpdated,
+  onConversationRemoved,
   onReadingChange,
 }: ChatWindowProps): JSX.Element {
   const scrollContainerRef = useRef<HTMLElement | null>(null);
@@ -41,6 +48,8 @@ export function ChatWindow({
   const isNearBottomRef = useRef(true);
   const [isNearBottom, setIsNearBottom] = useState(true);
   const [unseenCount, setUnseenCount] = useState(0);
+  const [showGroupInfo, setShowGroupInfo] = useState(false);
+  const [unreadDividerId, setUnreadDividerId] = useState<string | null>(null);
 
   /**
    * Newest message that was visible while the user sat at the bottom. Newer
@@ -52,7 +61,9 @@ export function ChatWindow({
   /** Snapshot taken before prepending older messages, used to keep the viewport still. */
   const pendingPrependRef = useRef<{ height: number; top: number; firstId: string | null } | null>(null);
   const hasPositionedInitialRef = useRef(false);
-  const lastReadMarkedIdRef = useRef(0);
+  const lastReadMarkedIdRef = useRef(Number(conversation?.viewer.last_read_message_id) || 0);
+  const viewerCursorRef = useRef(Number(conversation?.viewer.last_read_message_id) || 0);
+  viewerCursorRef.current = Number(conversation?.viewer.last_read_message_id) || 0;
 
   const currentUserId = useCurrentUser();
   const conversationId = conversation?.id ?? null;
@@ -130,6 +141,15 @@ export function ChatWindow({
     typingTimeoutRef,
   });
 
+  // Keep the local cursor at least as new as the one the server/live events
+  // put on the conversation, so other tabs never trigger duplicate receipts.
+  useEffect(() => {
+    const cursor = Number(conversation?.viewer.last_read_message_id) || 0;
+    if (cursor > lastReadMarkedIdRef.current) {
+      lastReadMarkedIdRef.current = cursor;
+    }
+  }, [conversation?.viewer.last_read_message_id]);
+
   /**
    * Mark the conversation read only when the user is actually looking at the
    * latest messages: the chat is open, the page is visible/focused, and the
@@ -142,10 +162,15 @@ export function ChatWindow({
 
     const newestUnread = [...messagesRef.current]
       .reverse()
-      .find(
-        (message) =>
-          !message.isLocal && message.sender_id !== currentUserId && message.is_read === false,
-      );
+      .find((message) => {
+        if (message.isLocal) return false;
+        if (message.sender_id === currentUserId) return false;
+        if (message.is_deleted) return false;
+        const messageId = Number(message.id);
+        return (
+          Number.isSafeInteger(messageId) && messageId > lastReadMarkedIdRef.current
+        );
+      });
     if (!newestUnread) return;
 
     const upToMessageId = Number(newestUnread.id);
@@ -154,15 +179,8 @@ export function ChatWindow({
 
     lastReadMarkedIdRef.current = upToMessageId;
     markConversationRead(conversationId, upToMessageId);
-    setMessages((prev) =>
-      prev.map((message) =>
-        !message.isLocal && message.sender_id !== currentUserId && message.is_read === false
-          ? { ...message, is_read: true }
-          : message,
-      ),
-    );
-    onConversationRead?.(conversationId);
-  }, [conversationId, currentUserId, setMessages, onConversationRead]);
+    onConversationRead?.(conversationId, upToMessageId);
+  }, [conversationId, currentUserId, onConversationRead]);
 
   /**
    * Track the scroll position so we know whether the user is following the
@@ -198,7 +216,8 @@ export function ChatWindow({
     messagesRef.current = [];
     pendingPrependRef.current = null;
     hasPositionedInitialRef.current = false;
-    lastReadMarkedIdRef.current = 0;
+    lastReadMarkedIdRef.current = viewerCursorRef.current;
+    setUnreadDividerId(null);
 
     void loadInitialMessages();
     return undefined;
@@ -225,7 +244,12 @@ export function ChatWindow({
     messagesRef.current = messages;
     rememberNewestMessage();
 
-    const firstUnreadId = firstUnreadMessageId(messages, currentUserId);
+    const firstUnreadId = firstUnreadMessageId(
+      messages,
+      currentUserId,
+      viewerCursorRef.current,
+    );
+    setUnreadDividerId(firstUnreadId);
     const target = firstUnreadId
       ? container.querySelector<HTMLElement>(`[data-message-id="${firstUnreadId}"]`)
       : null;
@@ -377,6 +401,16 @@ export function ChatWindow({
 
   const displayName = getDisplayName(conversation);
   const avatarUrl = otherParticipant?.user.avatar_url ?? null;
+  const isGroup = conversation.type === "group";
+  const memberCount = conversation.participants.length + 1;
+  const onlineMemberCount =
+    1 +
+    (onlineUsers
+      ? conversation.participants.filter((participant) =>
+          onlineUsers.has(Number(participant.user.id)),
+        ).length
+      : 0);
+  const sharedReadCursor = getSharedReadCursor(conversation);
 
   return (
     <main className="relative flex-1 flex flex-col h-screen md:h-screen bg-linear-to-br from-black via-slate-900 to-blue-950 overflow-hidden">
@@ -384,6 +418,11 @@ export function ChatWindow({
         displayName={displayName}
         avatarUrl={avatarUrl}
         isOnline={isOtherUserOnline}
+        isGroup={isGroup}
+        memberSummary={
+          isGroup ? `${memberCount} members · ${onlineMemberCount} online` : null
+        }
+        onOpenInfo={isGroup ? () => setShowGroupInfo(true) : undefined}
         onBack={onClose}
       />
 
@@ -392,6 +431,8 @@ export function ChatWindow({
         onScroll={handleScroll}
         messages={messages}
         currentUserId={currentUserId}
+        sharedReadCursor={sharedReadCursor}
+        unreadDividerId={unreadDividerId}
         isLoading={isLoading}
         hasMoreMessages={hasMoreMessages}
         isLoadingMore={isLoadingMore}
@@ -432,6 +473,19 @@ export function ChatWindow({
         replyingTo={replyingTo}
         onCancelAction={handleCancelAction}
       />
+
+      {isGroup && showGroupInfo && (
+        <GroupInfoPanel
+          conversation={conversation}
+          onClose={() => setShowGroupInfo(false)}
+          onConversationUpdated={(updated) => onConversationUpdated?.(updated)}
+          onConversationRemoved={(removedId) => {
+            setShowGroupInfo(false);
+            onConversationRemoved?.(removedId);
+            onClose();
+          }}
+        />
+      )}
     </main>
   );
 }

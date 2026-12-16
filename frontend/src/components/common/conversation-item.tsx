@@ -1,9 +1,13 @@
 "use client";
 
 import Image from "next/image";
+import { Users } from "lucide-react";
 import type { ConversationWithDetails } from "@/lib/types/api";
 import { JSX, memo } from "react";
-import { getDisplayName } from "@/lib/utils/conversation";
+import {
+  getDisplayName,
+  getLastMessageSenderLabel,
+} from "@/lib/utils/conversation";
 import { formatTimestamp } from "@/lib/utils/date";
 
 interface ConversationItemProps {
@@ -19,16 +23,22 @@ export const ConversationItem = memo(function ConversationItem({
   onSelect,
   isOnline = false,
 }: ConversationItemProps): JSX.Element {
+  const isGroup = conversation.type === "group";
   const displayName = getDisplayName(conversation);
-  const avatarUrl = conversation.participants[0]?.user.avatar_url;
+  const avatarUrl = isGroup ? null : conversation.participants[0]?.user.avatar_url;
 
   const timestamp = conversation.last_message?.created_at
     ? formatTimestamp(conversation.last_message.created_at)
     : "";
 
-  const lastMessagePreview = conversation.last_message?.content
-    ? conversation.last_message.content.substring(0, 50) +
-      (conversation.last_message.content.length > 50 ? "..." : "")
+  const content = conversation.last_message?.content;
+  const contentPreview = content
+    ? content.substring(0, 50) + (content.length > 50 ? "..." : "")
+    : "";
+  const lastMessagePreview = content
+    ? isGroup
+      ? `${getLastMessageSenderLabel(conversation) ?? "Unknown"}: ${contentPreview}`
+      : contentPreview
     : "No messages yet";
 
   return (
@@ -38,10 +48,14 @@ export const ConversationItem = memo(function ConversationItem({
         className={`w-full flex items-center py-3 px-2 rounded-lg transition group ${
           isActive ? "bg-blue-900" : "hover:bg-blue-900/50"
         }`}
-        aria-label={`Open conversation with ${displayName}`}
+        aria-label={isGroup ? `Open group ${displayName}` : `Open conversation with ${displayName}`}
       >
         <div className="relative w-10 h-10 mr-3 shrink-0">
-          {avatarUrl ? (
+          {isGroup ? (
+            <div className="w-full h-full rounded-full bg-slate-700 border-2 border-blue-700 flex items-center justify-center">
+              <Users className="w-5 h-5 text-blue-300" />
+            </div>
+          ) : avatarUrl ? (
             <Image
               src={avatarUrl}
               alt={displayName}
@@ -56,12 +70,14 @@ export const ConversationItem = memo(function ConversationItem({
               </span>
             </div>
           )}
-          <span
-            className={`absolute bottom-0 right-0 w-3 h-3 rounded-full border-2 border-slate-900 ${
-              isOnline ? "bg-green-500" : "bg-slate-500"
-            }`}
-            title={isOnline ? "Online" : "Offline"}
-          />
+          {!isGroup && (
+            <span
+              className={`absolute bottom-0 right-0 w-3 h-3 rounded-full border-2 border-slate-900 ${
+                isOnline ? "bg-green-500" : "bg-slate-500"
+              }`}
+              title={isOnline ? "Online" : "Offline"}
+            />
+          )}
         </div>
 
         <div className="flex-1 flex flex-col items-start min-w-0">
@@ -88,11 +104,10 @@ function areConversationPropsEqual(
   prev: ConversationItemProps,
   next: ConversationItemProps
 ): boolean {
+  // Conversation objects are replaced whenever name, participants, cursors or
+  // preview change; reference equality covers all of those cheaply.
   return (
-    prev.conversation.id === next.conversation.id &&
-    prev.conversation.unread_count === next.conversation.unread_count &&
-    prev.conversation.last_message?.content === next.conversation.last_message?.content &&
-    prev.conversation.last_message?.created_at === next.conversation.last_message?.created_at &&
+    prev.conversation === next.conversation &&
     prev.isActive === next.isActive &&
     prev.isOnline === next.isOnline
   );

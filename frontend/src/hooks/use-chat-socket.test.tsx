@@ -7,7 +7,6 @@ import type { MessageWithSender } from "@/lib/types/api";
 
 const mocks = vi.hoisted(() => ({
   newMessage: null as null | ((message: unknown) => void),
-  messagesRead: null as null | ((event: unknown) => void),
   markRead: vi.fn(),
 }));
 
@@ -24,12 +23,6 @@ vi.mock("@/lib/socket", () => ({
   },
   onTypingStart: () => () => {},
   onTypingStop: () => () => {},
-  onMessagesRead: (callback: (event: unknown) => void) => {
-    mocks.messagesRead = callback;
-    return () => {
-      mocks.messagesRead = null;
-    };
-  },
   onMessageUpdated: () => () => {},
   onMessageDeleted: () => () => {},
 }));
@@ -49,7 +42,6 @@ function serverMessage(overrides: Partial<MessageWithSender> = {}): MessageWithS
     created_at: "2025-01-01T00:00:00.000Z",
     sender_id: 2,
     conversation_id: CONVERSATION_ID,
-    is_read: false,
     is_edited: false,
     is_deleted: false,
     reply_to_id: null,
@@ -76,21 +68,7 @@ function renderIncoming(initial: LocalMessage[] = []) {
 beforeEach(() => {
   mocks.markRead.mockReset();
   mocks.newMessage = null;
-  mocks.messagesRead = null;
 });
-
-function ownMessage(id: number): LocalMessage {
-  return {
-    id: String(id),
-    content: `message ${id}`,
-    created_at: "2025-01-01T00:00:00.000Z",
-    sender_id: CURRENT_USER_ID,
-    sender: { id: CURRENT_USER_ID, name: "Alice", avatar_url: null },
-    status: "sent",
-    isLocal: false,
-    is_read: false,
-  };
-}
 
 describe("useChatSocket incoming messages", () => {
   it("keeps the reply target id so the recipient can render the quote", () => {
@@ -145,7 +123,6 @@ describe("useChatSocket incoming messages", () => {
       sender: { id: CURRENT_USER_ID, name: "Alice", avatar_url: null },
       status: "sent",
       isLocal: true,
-      is_read: false,
     };
     const { result } = renderIncoming([existing]);
 
@@ -164,58 +141,5 @@ describe("useChatSocket incoming messages", () => {
     });
 
     expect(mocks.markRead).not.toHaveBeenCalled();
-  });
-});
-
-describe("useChatSocket read receipts", () => {
-  it("marks only own messages up to the receipt id, leaving newer ones unread", () => {
-    const { result } = renderIncoming([ownMessage(10), ownMessage(11), ownMessage(12)]);
-
-    act(() => {
-      mocks.messagesRead?.({
-        conversationId: CONVERSATION_ID,
-        readBy: 2,
-        upToMessageId: 11,
-      });
-    });
-
-    expect(result.current.map((msg) => msg.is_read)).toEqual([true, true, false]);
-  });
-
-  it("treats a receipt without upToMessageId as marking all own messages read", () => {
-    const { result } = renderIncoming([ownMessage(10), ownMessage(12)]);
-
-    act(() => {
-      mocks.messagesRead?.({ conversationId: CONVERSATION_ID, readBy: 2 });
-    });
-
-    expect(result.current.map((msg) => msg.is_read)).toEqual([true, true]);
-  });
-
-  it("ignores receipts for another conversation and messages from others", () => {
-    const fromOther: LocalMessage = {
-      ...ownMessage(10),
-      sender_id: 2,
-      sender: { id: 2, name: "Bob", avatar_url: null },
-    };
-    const { result } = renderIncoming([fromOther, ownMessage(11)]);
-
-    act(() => {
-      mocks.messagesRead?.({
-        conversationId: CONVERSATION_ID + 1,
-        readBy: 2,
-        upToMessageId: 11,
-      });
-    });
-    expect(result.current.map((msg) => msg.is_read)).toEqual([false, false]);
-
-    act(() => {
-      mocks.messagesRead?.({
-        conversationId: CONVERSATION_ID,
-        readBy: 2,
-        upToMessageId: 11,
-      });
-    });
-    expect(result.current.map((msg) => msg.is_read)).toEqual([false, true]);
   });
 });
