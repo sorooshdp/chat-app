@@ -155,3 +155,265 @@ describe('ConversationService.getConversationById', () => {
     await expect(ConversationService.getConversationById(5, 10)).rejects.toThrow('connection reset');
   });
 });
+
+/**
+ * A transaction client whose query results are dispatched by SQL fragment.
+ * First matching matcher wins; unmatched statements resolve with empty rows.
+ */
+function makeScriptedClient(
+  matchers: Array<[substring: string, result: unknown]> = [],
+  conversationId = 42,
+) {
+  return {
+    query: jest.fn().mockImplementation((sql: string) => {
+      if (sql.includes('INSERT INTO conversation')) {
+        return Promise.resolve({ rows: [{ id: conversationId }] });
+      }
+      const matcher = matchers.find(([fragment]) => sql.includes(fragment));
+      if (matcher) return Promise.resolve(matcher[1]);
+      return Promise.resolve({ rows: [] });
+    }),
+    release: jest.fn(),
+  };
+}
+
+function lockMatchers(
+  role: 'owner' | 'member',
+  type: 'group' | 'dm' = 'group',
+): Array<[string, unknown]> {
+  return [
+    ['FROM conversation WHERE id = $1 FOR UPDATE', { rows: [{ id: 5, type }] }],
+    ['SELECT role FROM conversation_participants', { rows: [{ role }] }],
+  ];
+}
+
+describe('ConversationService group creation', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it('creates a group with the creator as owner and everyone else as member', async () => {
+    const client = makeScriptedClient([
+      ['SELECT id FROM users WHERE id = ANY', { rows: [{ id: 10 }, { id: 2 }, { id: 3 }] }],
+    ]);
+    mockedConnect.mockResolvedValueOnce(client);
+
+    await expect(
+      ConversationService.createConversation(10, [2, 3, '2', 'junk'], 'group', '  Team  '),
+    ).resolves.toBe(42);
+
+    expect(client.query).toHaveBeenCalledWith(expect.stringContaining('INSERT INTO conversation'), [
+      'group',
+      'Team',
+    ]);
+    expect(client.query).toHaveBeenCalledWith(
+      expect.stringContaining("CASE WHEN t.user_id = $3 THEN 'owner' ELSE 'member' END"),
+      [42, [10, 2, 3], 10],
+    );
+    expect(client.query).toHaveBeenCalledWith('COMMIT');
+    expect(client.release).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejects a missing or too-long group name', async () => {
+    await expect(
+      ConversationService.createConversation(10, [2, 3], 'group', '   '),
+    ).rejects.toMatchObject({ status: 400, message: 'Group name is required' });
+    await expect(
+      ConversationService.createConversation(10, [2, 3], 'group', 'x'.repeat(81)),
+    ).rejects.toMatchObject({ status: 400 });
+    expect(mockedConnect).not.toHaveBeenCalled();
+  });
+
+  it('requires at least two other participants and allows at most 50 members', async () => {
+    await expect(
+      ConversationService.createConversation(10, [2, 10, 'bad'], 'group', 'Team'),
+    ).rejects.toMatchObject({ status: 400 });
+
+    // The creator (10) is in this range too, so 51 ids leaves 50 others = 51 total.
+    const tooMany = Array.from({ length: 51 }, (_, index) => index + 2);
+    await expect(
+      ConversationService.createConversation(10, tooMany, 'group', 'Team'),
+    ).rejects.toMatchObject({ status: 400 });
+  });
+
+  it('rejects nonexistent users and rolls back', async () => {
+    const client = makeScriptedClient([
+      ['SELECT id FROM users WHERE id = ANY', { rows: [{ id: 10 }, { id: 2 }] }],
+    ]);
+    mockedConnect.mockResolvedValueOnce(client);
+
+    await expect(
+      ConversationService.createConversation(10, [2, 3], 'group', 'Team'),
+    ).rejects.toMatchObject({ status: 400, message: 'One or more participants do not exist' });
+
+    expect(client.query).toHaveBeenCalledWith('ROLLBACK');
+    expect(client.release).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('ConversationService group management', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it('lets only the owner rename the group', async () => {
+    const ownerClient = makeScriptedClient(lockMatchers('owner'));
+    mockedConnect.mockResolvedValueOnce(ownerClient);
+
+    await ConversationService.renameGroup(5, 10, '  New Name  ');
+    expect(ownerClient.query).toHaveBeenCalledWith(
+      'UPDATE conversation SET name = $1 WHERE id = $2',
+      ['New Name', 5],
+    );
+    expect(ownerClient.query).toHaveBeenCalledWith('COMMIT');
+
+    const memberClient = makeScriptedClient(lockMatchers('member'));
+    mockedConnect.mockResolvedValueOnce(memberClient);
+    await expect(ConversationService.renameGroup(5, 11, 'Nope')).rejects.toMatchObject({
+      status: 403,
+    });
+    expect(memberClient.query).toHaveBeenCalledWith('ROLLBACK');
+  });
+
+  it('rejects actions on DMs and missing conversations', async () => {
+    const dmClient = makeScriptedClient(lockMatchers('owner', 'dm'));
+    mockedConnect.mockResolvedValueOnce(dmClient);
+    await expect(ConversationService.renameGroup(5, 10, 'Name')).rejects.toMatchObject({
+      status: 400,
+    });
+
+    const missingClient = makeScriptedClient([]);
+    missingClient.query.mockImplementation((sql: string) => {
+      if (sql.includes('FOR UPDATE')) return Promise.resolve({ rows: [] });
+      return Promise.resolve({ rows: [] });
+    });
+    mockedConnect.mockResolvedValueOnce(missingClient);
+    await expect(ConversationService.deleteGroup(5, 10)).rejects.toMatchObject({ status: 404 });
+  });
+
+  it('adds new members with a cursor at the latest message id', async () => {
+    const client = makeScriptedClient([
+      ...lockMatchers('owner'),
+      ['SELECT user_id FROM conversation_participants', { rows: [{ user_id: 10 }] }],
+      ['SELECT id FROM users WHERE id = ANY', { rows: [{ id: 2 }] }],
+      ['SELECT MAX(id) AS max_id FROM messages', { rows: [{ max_id: 77 }] }],
+    ]);
+    mockedConnect.mockResolvedValueOnce(client);
+
+    await expect(
+      ConversationService.addGroupParticipants(5, 10, [2, 10]),
+    ).resolves.toEqual({ addedUserIds: [2], participantIds: [10, 2] });
+
+    expect(client.query).toHaveBeenCalledWith(
+      expect.stringContaining('INSERT INTO conversation_participants'),
+      [5, [2], 77],
+    );
+    expect(client.query).toHaveBeenCalledWith('COMMIT');
+  });
+
+  it('rejects adding existing members with 409 and unknown users with 400', async () => {
+    const alreadyClient = makeScriptedClient([
+      ...lockMatchers('owner'),
+      ['SELECT user_id FROM conversation_participants', { rows: [{ user_id: 2 }] }],
+    ]);
+    mockedConnect.mockResolvedValueOnce(alreadyClient);
+    await expect(ConversationService.addGroupParticipants(5, 10, [2])).rejects.toMatchObject({
+      status: 409,
+    });
+
+    const unknownClient = makeScriptedClient([
+      ...lockMatchers('owner'),
+      ['SELECT user_id FROM conversation_participants', { rows: [{ user_id: 10 }] }],
+      ['SELECT id FROM users WHERE id = ANY', { rows: [] }],
+      ['SELECT MAX(id) AS max_id FROM messages', { rows: [{ max_id: 0 }] }],
+    ]);
+    mockedConnect.mockResolvedValueOnce(unknownClient);
+    await expect(ConversationService.addGroupParticipants(5, 10, [2])).rejects.toMatchObject({
+      status: 400,
+    });
+  });
+
+  it('promotes the earliest remaining member when the owner leaves', async () => {
+    const client = makeScriptedClient([
+      ...lockMatchers('owner'),
+      [
+        'SELECT user_id, role FROM conversation_participants',
+        { rows: [{ user_id: 10, role: 'owner' }, { user_id: 11, role: 'member' }, { user_id: 12, role: 'member' }] },
+      ],
+      [
+        'SELECT user_id FROM conversation_participants',
+        { rows: [{ user_id: 11 }] },
+      ],
+    ]);
+    mockedConnect.mockResolvedValueOnce(client);
+
+    await expect(ConversationService.removeGroupParticipant(5, 10, 10)).resolves.toEqual({
+      deleted: false,
+      participantIds: [11, 12],
+    });
+
+    expect(client.query).toHaveBeenCalledWith(
+      expect.stringContaining("SET role = 'owner'"),
+      [5, 11],
+    );
+    expect(client.query).toHaveBeenCalledWith('COMMIT');
+  });
+
+  it('deletes the group when the last member leaves', async () => {
+    const client = makeScriptedClient([
+      ...lockMatchers('member'),
+      ['SELECT user_id, role FROM conversation_participants', { rows: [{ user_id: 10, role: 'member' }] }],
+    ]);
+    mockedConnect.mockResolvedValueOnce(client);
+
+    await expect(ConversationService.removeGroupParticipant(5, 10, 10)).resolves.toEqual({
+      deleted: true,
+      participantIds: [],
+    });
+    expect(client.query).toHaveBeenCalledWith('DELETE FROM conversation WHERE id = $1', [5]);
+  });
+
+  it('prevents members from removing others and owners from being removed', async () => {
+    const memberClient = makeScriptedClient([
+      ...lockMatchers('member'),
+      [
+        'SELECT user_id, role FROM conversation_participants',
+        { rows: [{ user_id: 10, role: 'owner' }, { user_id: 11, role: 'member' }] },
+      ],
+    ]);
+    mockedConnect.mockResolvedValueOnce(memberClient);
+    await expect(ConversationService.removeGroupParticipant(5, 11, 10)).rejects.toMatchObject({
+      status: 403,
+    });
+
+    const ownerTargetClient = makeScriptedClient([
+      ...lockMatchers('owner'),
+      [
+        'SELECT user_id, role FROM conversation_participants',
+        { rows: [{ user_id: 10, role: 'owner' }, { user_id: 11, role: 'member' }] },
+      ],
+    ]);
+    mockedConnect.mockResolvedValueOnce(ownerTargetClient);
+    await expect(ConversationService.removeGroupParticipant(5, 10, 11)).resolves.toEqual({
+      deleted: false,
+      participantIds: [10],
+    });
+  });
+
+  it('only lets the owner delete the group and returns all participant ids', async () => {
+    const memberClient = makeScriptedClient(lockMatchers('member'));
+    mockedConnect.mockResolvedValueOnce(memberClient);
+    await expect(ConversationService.deleteGroup(5, 11)).rejects.toMatchObject({ status: 403 });
+
+    const ownerClient = makeScriptedClient([
+      ...lockMatchers('owner'),
+      [
+        'SELECT user_id FROM conversation_participants',
+        { rows: [{ user_id: 10 }, { user_id: 11 }] },
+      ],
+    ]);
+    mockedConnect.mockResolvedValueOnce(ownerClient);
+    await expect(ConversationService.deleteGroup(5, 10)).resolves.toEqual([10, 11]);
+    expect(ownerClient.query).toHaveBeenCalledWith('DELETE FROM conversation WHERE id = $1', [5]);
+  });
+});

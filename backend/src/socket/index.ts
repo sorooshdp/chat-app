@@ -113,6 +113,7 @@ export function initializeSocket(httpServer: HTTPServer): SocketIOServer {
 
     if (socket.user) {
       const userId = socket.user.id;
+      socket.data.userId = userId;
 
       if (!onlineUsers.has(userId)) onlineUsers.set(userId, new Set());
       onlineUsers.get(userId)!.add(socket.id);
@@ -178,43 +179,50 @@ export function initializeSocket(httpServer: HTTPServer): SocketIOServer {
         return;
       }
 
-      const roomName = `conversation:${conversationId}`;
       try {
-        if (
-          !socket.rooms.has(roomName) &&
-          !(await isConversationParticipant(conversationId, socket.user.id))
-        ) {
-          return;
-        }
-
-        await db.query(
-          `UPDATE messages
-           SET is_read = TRUE
-           WHERE conversation_id = $1
-             AND sender_id <> $2
-             AND is_read = FALSE
-             AND ($3::int IS NULL OR id <= $3)`,
-          [conversationId, socket.user.id, requestedUpTo],
+        const { rows: membershipRows } = await db.query<{
+          last_read_message_id: number;
+          max_id: number | string | null;
+        }>(
+          `SELECT cp.last_read_message_id,
+                  (SELECT MAX(id) FROM messages WHERE conversation_id = cp.conversation_id) AS max_id
+           FROM conversation_participants cp
+           WHERE cp.conversation_id = $1 AND cp.user_id = $2
+           LIMIT 1`,
+          [conversationId, socket.user.id],
         );
+        const membership = membershipRows[0];
+        if (!membership) return;
 
-        let upToMessageId = requestedUpTo;
-        if (upToMessageId === null) {
-          const { rows: maxRows } = await db.query<{ max_id: number | string | null }>(
-            `SELECT MAX(id) AS max_id FROM messages WHERE conversation_id = $1`,
-            [conversationId],
-          );
-          upToMessageId = toPositiveInt(maxRows[0]?.max_id ?? null) ?? null;
-        }
+        const maxId = toPositiveInt(membership.max_id ?? null);
+        if (maxId === null) return;
 
-        // Deliver to each participant's personal room rather than the
-        // conversation room: the sender may be viewing another chat, and
-        // their other tabs should get the receipt too.
+        // Never read past the newest message, and never move backwards.
+        const target = Math.min(requestedUpTo ?? maxId, maxId);
+        const currentCursor = toPositiveInt(membership.last_read_message_id) ?? 0;
+        if (target <= currentCursor) return;
+
+        const { rows: updatedRows } = await db.query<{ last_read_message_id: number }>(
+          `UPDATE conversation_participants
+           SET last_read_message_id = GREATEST(last_read_message_id, $3)
+           WHERE conversation_id = $1
+             AND user_id = $2
+             AND last_read_message_id < $3
+           RETURNING last_read_message_id`,
+          [conversationId, socket.user.id, target],
+        );
+        const updated = updatedRows[0];
+        if (!updated) return;
+        const upToMessageId = toPositiveInt(updated.last_read_message_id) ?? target;
+
+        // Deliver to every participant's personal room (including the
+        // reader's other tabs) rather than the conversation room: the sender
+        // may be viewing another chat.
         const { rows: participantRows } = await db.query<{ user_id: number }>(
           `SELECT user_id FROM conversation_participants WHERE conversation_id = $1`,
           [conversationId],
         );
         for (const participant of participantRows) {
-          if (participant.user_id === socket.user.id) continue;
           io!.to(`user:${participant.user_id}`).emit("messages:read", {
             conversationId,
             readBy: socket.user.id,
@@ -347,4 +355,40 @@ export function emitMessageDeleted(conversationId: number, messageId: number): v
   io.to(`conversation:${conversationId}`).emit("message:delete", {
     id: messageId,
   });
+}
+
+/** Send an updated conversation (viewer-specific) to one user's tabs. */
+export function emitConversationDetails(
+  userId: number,
+  conversation: ConversationWithDetails,
+): void {
+  if (!io) {
+    console.warn("Socket.IO not initialized, cannot emit conversation details");
+    return;
+  }
+  io.to(`user:${userId}`).emit("conversation:details", conversation);
+}
+
+/** Tell one user's tabs to drop a conversation they can no longer access. */
+export function emitConversationRemoved(userId: number, conversationId: number): void {
+  if (!io) {
+    console.warn("Socket.IO not initialized, cannot emit conversation removal");
+    return;
+  }
+  io.to(`user:${userId}`).emit("conversation:removed", { conversationId });
+}
+
+/**
+ * Immediately remove a user's open sockets from a conversation room so a
+ * removed/leaving member stops receiving messages before they disconnect.
+ */
+export function removeUserFromConversationRoom(conversationId: number, userId: number): void {
+  if (!io) return;
+  const roomName = `conversation:${conversationId}`;
+  for (const clientSocket of io.sockets.sockets.values()) {
+    const authSocket = clientSocket as AuthenticatedSocket;
+    if (authSocket.user?.id === userId && clientSocket.rooms.has(roomName)) {
+      clientSocket.leave(roomName);
+    }
+  }
 }

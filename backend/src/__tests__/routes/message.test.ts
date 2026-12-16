@@ -36,7 +36,6 @@ function rawMessageRow(overrides: Record<string, unknown> = {}) {
     created_at: '2026-01-01T00:00:00.000Z',
     sender_id: USER.id,
     conversation_id: 5,
-    is_read: false,
     is_edited: false,
     is_deleted: false,
     reply_to_id: null,

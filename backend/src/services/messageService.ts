@@ -7,7 +7,6 @@ interface RawMessageRow {
   created_at: string | Date;
   sender_id: number;
   conversation_id: number;
-  is_read: boolean;
   is_edited: boolean;
   is_deleted: boolean;
   reply_to_id: number | null;
@@ -23,7 +22,6 @@ const MESSAGE_COLUMNS = `
     m.created_at,
     m.sender_id,
     m.conversation_id,
-    m.is_read,
     m.is_edited,
     m.is_deleted,
     m.reply_to_id,
@@ -231,7 +229,6 @@ export class MessageService {
       created_at: createdAt,
       sender_id: row.sender_id,
       conversation_id: row.conversation_id,
-      is_read: row.is_read,
       is_edited: row.is_edited,
       is_deleted: row.is_deleted,
       reply_to_id: row.reply_to_id,
