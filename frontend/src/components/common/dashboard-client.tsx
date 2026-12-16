@@ -15,13 +15,21 @@ import {
 } from "@/lib/socket";
 import { getAuthToken, getCurrentUserId } from "@/lib/utils/auth";
 import { fetchConversation } from "@/lib/utils/api";
+import {
+  dedupeConversations,
+  findConversation,
+  isSameId,
+  upsertConversation,
+} from "@/lib/utils/conversation";
 
 interface DashboardClientProps {
   initialConversations: ConversationWithDetails[];
 }
 
 export function DashboardClient({ initialConversations }: DashboardClientProps): JSX.Element {
-  const [conversations, setConversations] = useState<ConversationWithDetails[]>(initialConversations);
+  const [conversations, setConversations] = useState<ConversationWithDetails[]>(() =>
+    dedupeConversations(initialConversations),
+  );
   const [activeConversationId, setActiveConversationId] = useState<number | null>(null);
   const [currentUserId, setCurrentUserId] = useState<number | null>(() => {
     try {
@@ -35,12 +43,14 @@ export function DashboardClient({ initialConversations }: DashboardClientProps):
   const conversationsRef = useRef(conversations);
 
   const activeConversation = useMemo(
-    () => conversations.find((c) => c.id === activeConversationId) || null,
+    () => conversations.find((c) => isSameId(c.id, activeConversationId)) || null,
     [conversations, activeConversationId],
   );
 
   const isOtherUserOnline = activeConversation
-    ? activeConversation.participants.some((p) => p.user.id !== currentUserId && onlineUsers.has(p.user.id))
+    ? activeConversation.participants.some(
+        (p) => !isSameId(p.user.id, currentUserId) && onlineUsers.has(Number(p.user.id)),
+      )
     : false;
 
   useEffect(() => {
@@ -72,7 +82,7 @@ export function DashboardClient({ initialConversations }: DashboardClientProps):
 
     const unsubscribeUpdate = onConversationUpdate(async (event) => {
       setConversations((prev) => {
-        const idx = prev.findIndex((c) => c.id === event.conversationId);
+        const idx = prev.findIndex((c) => isSameId(c.id, event.conversationId));
         if (idx === -1) return prev;
 
         const updated = [...prev];
@@ -85,8 +95,8 @@ export function DashboardClient({ initialConversations }: DashboardClientProps):
             }
           : null;
 
-        const isSelf = event.lastMessage?.sender_id === currentUserId;
-        const isViewing = event.conversationId === activeConversationIdRef.current;
+        const isSelf = isSameId(event.lastMessage?.sender_id, currentUserId);
+        const isViewing = isSameId(event.conversationId, activeConversationIdRef.current);
         if (event.incrementUnread !== false && !isSelf && !isViewing) {
           conversation.unread_count = (conversation.unread_count ?? 0) + 1;
         }
@@ -95,15 +105,13 @@ export function DashboardClient({ initialConversations }: DashboardClientProps):
         return [conversation, ...updated];
       });
 
-      if (!conversationsRef.current.some((c) => c.id === event.conversationId)) {
+      if (!conversationsRef.current.some((c) => isSameId(c.id, event.conversationId))) {
         try {
           const token = getAuthToken();
           if (!token) return;
           const newConversation = await fetchConversation(event.conversationId, token);
           if (!newConversation) return;
-          setConversations((current) =>
-            current.some((c) => c.id === event.conversationId) ? current : [newConversation, ...current],
-          );
+          setConversations((current) => upsertConversation(current, newConversation));
         } catch (err) {
           console.error("Failed to fetch new conversation:", err);
         }
@@ -111,9 +119,7 @@ export function DashboardClient({ initialConversations }: DashboardClientProps):
     });
 
     const unsubscribeNew = onNewConversation((newConversation) => {
-      setConversations((prev) =>
-        prev.some((c) => c.id === newConversation.id) ? prev : [newConversation, ...prev],
-      );
+      setConversations((prev) => upsertConversation(prev, newConversation));
     });
 
     const unsubscribeList = onPresenceList((event) => {
@@ -143,16 +149,24 @@ export function DashboardClient({ initialConversations }: DashboardClientProps):
 
   const handleConversationSelect = useCallback((conversationId: number): void => {
     setActiveConversationId(conversationId);
-    setConversations((prev) => prev.map((c) => (c.id === conversationId ? { ...c, unread_count: 0 } : c)));
+    setConversations((prev) =>
+      prev.map((c) => (isSameId(c.id, conversationId) ? { ...c, unread_count: 0 } : c)),
+    );
   }, []);
 
   const handleConversationCreated = useCallback((newConversation: ConversationWithDetails): void => {
-    // The creator also receives `conversation:new` over the socket, and an
-    // existing DM is returned as-is, so avoid adding the same id twice.
-    setConversations((prev) =>
-      prev.some((c) => c.id === newConversation.id) ? prev : [newConversation, ...prev],
-    );
-    setActiveConversationId(newConversation.id);
+    // The creator also receives `conversation:new` over the socket, an existing
+    // DM is returned as-is, and ids may be strings or numbers. Upserting keeps
+    // exactly one row per chat; activate whichever row the list actually kept.
+    const existing = findConversation(conversationsRef.current, newConversation);
+    // `upsertConversation` adopts the incoming row only when the existing one
+    // is empty and the incoming one has a message; activate the surviving id.
+    const activeId =
+      existing && existing.last_message === null && newConversation.last_message !== null
+        ? newConversation.id
+        : existing?.id ?? newConversation.id;
+    setConversations((prev) => upsertConversation(prev, newConversation));
+    setActiveConversationId(activeId);
   }, []);
 
   return (

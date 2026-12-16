@@ -1,5 +1,118 @@
 import type { ConversationWithDetails } from "@/lib/types/api";
 
+/**
+ * Compare ids that may arrive as numbers or numeric strings.
+ *
+ * The database used to return bigint ids as strings, so conversations fetched
+ * over HTTP and conversations received over Socket.IO could disagree on the
+ * type. Strict `===` then misses the existing row and the list grows a
+ * duplicate.
+ */
+export function isSameId(left: unknown, right: unknown): boolean {
+  const leftId = Number(left);
+  const rightId = Number(right);
+  return Number.isFinite(leftId) && Number.isFinite(rightId) && leftId === rightId;
+}
+
+/**
+ * Identity used to detect duplicate rows. Two DMs with the same person are
+ * always the same chat, even when an older backend created a second row with
+ * a different conversation id. Groups are identified by their id.
+ */
+export function conversationIdentity(conversation: ConversationWithDetails): string {
+  if (conversation.type === "dm" && conversation.participants.length === 1) {
+    const otherUserId = conversation.participants[0]?.user.id;
+    if (otherUserId != null && Number.isFinite(Number(otherUserId))) {
+      return `dm:${Number(otherUserId)}`;
+    }
+  }
+
+  return `id:${Number(conversation.id)}`;
+}
+
+/** Prefer the row that has messages, then the one with the newest activity. */
+function preferConversation(
+  candidate: ConversationWithDetails,
+  current: ConversationWithDetails,
+): boolean {
+  if (!!candidate.last_message !== !!current.last_message) {
+    return !!candidate.last_message;
+  }
+
+  const candidateTime = Date.parse(candidate.last_message?.created_at ?? candidate.created_at);
+  const currentTime = Date.parse(current.last_message?.created_at ?? current.created_at);
+  return candidateTime > currentTime;
+}
+
+/**
+ * Add a conversation, or replace the row that already represents the same
+ * chat. Used for both the HTTP create response and `conversation:new` events
+ * so the same DM cannot be added twice.
+ */
+export function upsertConversation(
+  conversations: ConversationWithDetails[],
+  incoming: ConversationWithDetails,
+): ConversationWithDetails[] {
+  const byId = conversations.findIndex((conversation) => isSameId(conversation.id, incoming.id));
+  if (byId !== -1) {
+    const next = [...conversations];
+    next[byId] = incoming;
+    return dedupeConversations(next);
+  }
+
+  const identity = conversationIdentity(incoming);
+  const byChat = conversations.findIndex(
+    (conversation) => conversationIdentity(conversation) === identity,
+  );
+  if (byChat !== -1) {
+    const existing = conversations[byChat]!;
+    // A duplicate DM created by an older backend: keep the row that already
+    // has history instead of adding a second one for the same person.
+    if (!existing.last_message && incoming.last_message) {
+      const next = [...conversations];
+      next[byChat] = incoming;
+      return dedupeConversations(next);
+    }
+    return dedupeConversations(conversations);
+  }
+
+  return dedupeConversations([incoming, ...conversations]);
+}
+
+/** Find the row that represents the same chat as `incoming`. */
+export function findConversation(
+  conversations: ConversationWithDetails[],
+  incoming: ConversationWithDetails,
+): ConversationWithDetails | undefined {
+  return conversations.find(
+    (conversation) =>
+      isSameId(conversation.id, incoming.id) ||
+      conversationIdentity(conversation) === conversationIdentity(incoming),
+  );
+}
+
+/**
+ * Drop conversations that represent the same chat. Server-rendered data is
+ * the main source: older deployments could return the same DM more than once.
+ */
+export function dedupeConversations(
+  conversations: ConversationWithDetails[],
+): ConversationWithDetails[] {
+  const best = new Map<string, ConversationWithDetails>();
+
+  for (const conversation of conversations) {
+    const identity = conversationIdentity(conversation);
+    const current = best.get(identity);
+    if (!current || preferConversation(conversation, current)) {
+      best.set(identity, conversation);
+    }
+  }
+
+  return conversations.filter(
+    (conversation) => best.get(conversationIdentity(conversation)) === conversation,
+  );
+}
+
 export function getDisplayName(conversation: ConversationWithDetails): string {
   if (conversation.type === "group" && conversation.name) {
     return conversation.name;

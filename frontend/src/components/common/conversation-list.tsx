@@ -1,13 +1,13 @@
 "use client";
 
-import { JSX, useState, useEffect, useCallback } from "react";
+import { JSX, useState, useEffect, useCallback, useRef } from "react";
 import { Search, Menu, Plus, LogOut } from "lucide-react";
 import { useRouter } from "next/navigation";
 import type { ConversationWithDetails, UserProfile } from "@/lib/types/api";
 import { ConversationItem } from "./conversation-item";
 import { UserSearchItem } from "./user-search-item";
 import { getAuthToken, clearAuthToken } from "@/lib/utils/auth";
-import { getDisplayName } from "@/lib/utils/conversation";
+import { getDisplayName, isSameId } from "@/lib/utils/conversation";
 import { searchUsers, createConversation } from "@/lib/utils/api";
 import { disconnectSocket } from "@/lib/socket";
 
@@ -34,6 +34,9 @@ export function ConversationList({
   const [userResults, setUserResults] = useState<UserProfile[]>([]);
   const [isSearching, setIsSearching] = useState<boolean>(false);
   const [isCreatingConversation, setIsCreatingConversation] = useState<boolean>(false);
+  // State updates are async, so a double click can fire two create requests
+  // before the button is disabled. The ref blocks the second one immediately.
+  const creatingConversationRef = useRef<boolean>(false);
 
   const filteredConversations = conversations.filter((conv) => {
     const displayName = getDisplayName(conv);
@@ -81,6 +84,8 @@ export function ConversationList({
 
   const handleUserSelect = useCallback(
     async (user: UserProfile): Promise<void> => {
+      if (creatingConversationRef.current) return;
+      creatingConversationRef.current = true;
       setIsCreatingConversation(true);
       try {
         const token = getAuthToken();
@@ -106,6 +111,7 @@ export function ConversationList({
         console.error("Error creating conversation:", error);
         alert("Failed to start conversation. Please try again.");
       } finally {
+        creatingConversationRef.current = false;
         setIsCreatingConversation(false);
       }
     },
@@ -204,13 +210,13 @@ export function ConversationList({
               <ul className="px-2">
                 {filteredConversations.map((conversation) => {
                   const otherUserId = conversation.participants[0]?.user.id;
-                  const isOnline = otherUserId ? onlineUsers.has(otherUserId) : false;
+                  const isOnline = otherUserId != null ? onlineUsers.has(Number(otherUserId)) : false;
 
                   return (
                     <ConversationItem
                       key={conversation.id}
                       conversation={conversation}
-                      isActive={conversation.id === activeConversationId}
+                      isActive={isSameId(conversation.id, activeConversationId)}
                       onSelect={() => onConversationSelect(conversation.id)}
                       isOnline={isOnline}
                     />
