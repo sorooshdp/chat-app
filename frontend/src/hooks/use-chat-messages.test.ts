@@ -43,18 +43,13 @@ function submitEvent(): React.FormEvent<HTMLFormElement> {
 }
 
 function renderUseChatMessages(overrides: Partial<Parameters<typeof useChatMessages>[0]> = {}) {
-  const onScrollToBottom = vi.fn();
-
-  const view = renderHook(() =>
+  return renderHook(() =>
     useChatMessages({
       conversationId: 10,
       currentUserId: 1,
-      onScrollToBottom,
       ...overrides,
     })
   );
-
-  return { ...view, onScrollToBottom };
 }
 
 beforeEach(() => {

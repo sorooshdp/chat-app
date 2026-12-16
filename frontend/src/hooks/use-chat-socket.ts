@@ -10,7 +10,6 @@ import {
   onTypingStart,
   onTypingStop,
   onMessagesRead,
-  markConversationRead,
   TypingEvent,
   MessagesReadEvent,
   onMessageUpdated,
@@ -94,10 +93,6 @@ export function useChatSocket({
         return [...prev, processedMessage];
       });
 
-      if (newMsg.sender_id !== currentUserId) {
-        markConversationRead(newMsg.conversation_id);
-      }
-
       setTypingUsers((prev) => {
         const next = new Set(prev);
         next.delete(newMsg.sender_id);
@@ -106,7 +101,7 @@ export function useChatSocket({
 
       onScrollToBottom();
     },
-    [conversationId, setMessages, onScrollToBottom, currentUserId],
+    [conversationId, setMessages, onScrollToBottom],
   );
 
   useEffect(() => {
@@ -118,7 +113,6 @@ export function useChatSocket({
     try {
       connectSocket();
       joinConversation(conversationId);
-      markConversationRead(conversationId);
     } catch (error) {
       console.error("Failed to connect socket:", error);
       return;

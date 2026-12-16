@@ -257,9 +257,9 @@ export function onPresenceList(callback: (event: PresenceListEvent) => void): ()
   return subscribe("presence:list", callback);
 }
 
-export function markConversationRead(conversationId: number): void {
+export function markConversationRead(conversationId: number, upToMessageId?: number): void {
   if (!socket?.connected) return;
-  socket.emit("conversation:markRead", { conversationId });
+  socket.emit("conversation:markRead", { conversationId, upToMessageId });
 }
 
 export function onMessagesRead(callback: (event: MessagesReadEvent) => void): () => void {

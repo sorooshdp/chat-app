@@ -46,6 +46,7 @@ export function DashboardClient({ initialConversations = [] }: DashboardClientPr
   });
   const [onlineUsers, setOnlineUsers] = useState<Set<number>>(new Set());
   const activeConversationIdRef = useRef<number | null>(null);
+  const readingConversationIdRef = useRef<number | null>(null);
   const conversationsRef = useRef(conversations);
 
   const activeConversation = useMemo(
@@ -152,8 +153,10 @@ export function DashboardClient({ initialConversations = [] }: DashboardClientPr
           : null;
 
         const isSelf = isSameId(event.lastMessage?.sender_id, currentUserId);
-        const isViewing = isSameId(event.conversationId, activeConversationIdRef.current);
-        if (event.incrementUnread !== false && !isSelf && !isViewing) {
+        const isReading =
+          isSameId(event.conversationId, activeConversationIdRef.current) &&
+          isSameId(event.conversationId, readingConversationIdRef.current);
+        if (event.incrementUnread !== false && !isSelf && !isReading) {
           conversation.unread_count = (conversation.unread_count ?? 0) + 1;
         }
 
@@ -205,9 +208,23 @@ export function DashboardClient({ initialConversations = [] }: DashboardClientPr
 
   const handleConversationSelect = useCallback((conversationId: number): void => {
     setActiveConversationId(conversationId);
+  }, []);
+
+  const handleConversationRead = useCallback((conversationId: number): void => {
     setConversations((prev) =>
       prev.map((c) => (isSameId(c.id, conversationId) ? { ...c, unread_count: 0 } : c)),
     );
+  }, []);
+
+  const handleReadingChange = useCallback((conversationId: number, reading: boolean): void => {
+    if (reading) {
+      readingConversationIdRef.current = conversationId;
+    } else if (
+      readingConversationIdRef.current !== null &&
+      isSameId(readingConversationIdRef.current, conversationId)
+    ) {
+      readingConversationIdRef.current = null;
+    }
   }, []);
 
   const handleConversationCreated = useCallback((newConversation: ConversationWithDetails): void => {
@@ -235,6 +252,8 @@ export function DashboardClient({ initialConversations = [] }: DashboardClientPr
         conversation={activeConversation}
         onClose={() => setActiveConversationId(null)}
         isOtherUserOnline={isOtherUserOnline}
+        onConversationRead={handleConversationRead}
+        onReadingChange={handleReadingChange}
       />
     </div>
   );

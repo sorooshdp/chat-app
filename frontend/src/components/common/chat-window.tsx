@@ -5,7 +5,12 @@ import type { JSX } from "react";
 import { ArrowDown } from "lucide-react";
 import type { ConversationWithDetails } from "@/lib/types/api";
 import { getDisplayName } from "@/lib/utils/conversation";
-import { countUnseenMessages, isNearBottom as isElementNearBottom } from "@/lib/utils/scroll";
+import {
+  countUnseenMessages,
+  firstUnreadMessageId,
+  isNearBottom as isElementNearBottom,
+} from "@/lib/utils/scroll";
+import { markConversationRead } from "@/lib/socket";
 import { ChatHeader, MessageList, MessageInput, type LocalMessage } from "@/components/chat";
 import { useCurrentUser, useChatMessages, useChatSocket } from "@/hooks";
 
@@ -13,12 +18,22 @@ interface ChatWindowProps {
   conversation: ConversationWithDetails | null;
   onClose: () => void;
   isOtherUserOnline?: boolean;
+  onConversationRead?: (conversationId: number) => void;
+  onReadingChange?: (conversationId: number, reading: boolean) => void;
+}
+
+function isPageActive(): boolean {
+  if (typeof document === "undefined") return false;
+  if (document.visibilityState !== "visible") return false;
+  return typeof document.hasFocus !== "function" || document.hasFocus();
 }
 
 export function ChatWindow({
   conversation,
   onClose,
   isOtherUserOnline = false,
+  onConversationRead,
+  onReadingChange,
 }: ChatWindowProps): JSX.Element {
   const scrollContainerRef = useRef<HTMLElement | null>(null);
 
@@ -36,6 +51,8 @@ export function ChatWindow({
   const messagesRef = useRef<LocalMessage[]>([]);
   /** Snapshot taken before prepending older messages, used to keep the viewport still. */
   const pendingPrependRef = useRef<{ height: number; top: number; firstId: string | null } | null>(null);
+  const hasPositionedInitialRef = useRef(false);
+  const lastReadMarkedIdRef = useRef(0);
 
   const currentUserId = useCurrentUser();
   const conversationId = conversation?.id ?? null;
@@ -44,6 +61,24 @@ export function ChatWindow({
     const newest = messagesRef.current[messagesRef.current.length - 1];
     scrollAnchorRef.current = newest ? { id: newest.id, created_at: newest.created_at } : null;
   }, []);
+
+  const reportReading = useCallback(
+    (nearBottom: boolean): void => {
+      if (conversationId !== null) {
+        onReadingChange?.(conversationId, nearBottom && isPageActive());
+      }
+    },
+    [conversationId, onReadingChange],
+  );
+
+  const updateNearBottom = useCallback(
+    (nearBottom: boolean): void => {
+      isNearBottomRef.current = nearBottom;
+      setIsNearBottom(nearBottom);
+      reportReading(nearBottom);
+    },
+    [reportReading],
+  );
 
   /**
    * Scroll to the newest message. Without `force` this is a no-op while the
@@ -62,27 +97,6 @@ export function ChatWindow({
 
     container.scrollTo({ top: container.scrollHeight, behavior: "smooth" });
   }, []);
-
-  /**
-   * Track the scroll position so we know whether the user is following the
-   * conversation or reading back through history.
-   */
-  const handleScroll = useCallback((): void => {
-    const container = scrollContainerRef.current;
-    if (!container) return;
-
-    const nearBottom = isElementNearBottom(container);
-    isNearBottomRef.current = nearBottom;
-    setIsNearBottom(nearBottom);
-
-    if (nearBottom) {
-      rememberNewestMessage();
-      setUnseenCount(0);
-      return;
-    }
-
-    setUnseenCount(countUnseenMessages(messagesRef.current, scrollAnchorRef.current, currentUserId));
-  }, [currentUserId, rememberNewestMessage]);
 
   const {
     messages,
@@ -106,7 +120,6 @@ export function ChatWindow({
   } = useChatMessages({
     conversationId,
     currentUserId,
-    onScrollToBottom: scrollToBottom,
   });
 
   const { isTyping } = useChatSocket({
@@ -117,8 +130,64 @@ export function ChatWindow({
     typingTimeoutRef,
   });
 
-  // Switching conversations starts a fresh viewport: jump to the newest
-  // message and forget the previous conversation's unread count.
+  /**
+   * Mark the conversation read only when the user is actually looking at the
+   * latest messages: the chat is open, the page is visible/focused, and the
+   * viewport is at the bottom. Scrolled-up history and background tabs stay
+   * unread until the user returns to the newest message.
+   */
+  const markVisibleMessagesRead = useCallback((): void => {
+    if (conversationId === null || currentUserId === null) return;
+    if (!isNearBottomRef.current || !isPageActive()) return;
+
+    const newestUnread = [...messagesRef.current]
+      .reverse()
+      .find(
+        (message) =>
+          !message.isLocal && message.sender_id !== currentUserId && message.is_read === false,
+      );
+    if (!newestUnread) return;
+
+    const upToMessageId = Number(newestUnread.id);
+    if (!Number.isSafeInteger(upToMessageId) || upToMessageId <= 0) return;
+    if (upToMessageId <= lastReadMarkedIdRef.current) return;
+
+    lastReadMarkedIdRef.current = upToMessageId;
+    markConversationRead(conversationId, upToMessageId);
+    setMessages((prev) =>
+      prev.map((message) =>
+        !message.isLocal && message.sender_id !== currentUserId && message.is_read === false
+          ? { ...message, is_read: true }
+          : message,
+      ),
+    );
+    onConversationRead?.(conversationId);
+  }, [conversationId, currentUserId, setMessages, onConversationRead]);
+
+  /**
+   * Track the scroll position so we know whether the user is following the
+   * conversation or reading back through history.
+   */
+  const handleScroll = useCallback((): void => {
+    const container = scrollContainerRef.current;
+    if (!container) return;
+
+    const nearBottom = isElementNearBottom(container);
+    updateNearBottom(nearBottom);
+
+    if (nearBottom) {
+      rememberNewestMessage();
+      setUnseenCount(0);
+      markVisibleMessagesRead();
+      return;
+    }
+
+    setUnseenCount(countUnseenMessages(messagesRef.current, scrollAnchorRef.current, currentUserId));
+  }, [currentUserId, rememberNewestMessage, updateNearBottom, markVisibleMessagesRead]);
+
+  // Switching conversations starts a fresh viewport and forgets the previous
+  // conversation's unread count. The initial position is chosen once the
+  // messages finish loading.
   useEffect(() => {
     if (conversationId === null) return undefined;
 
@@ -128,12 +197,85 @@ export function ChatWindow({
     scrollAnchorRef.current = null;
     messagesRef.current = [];
     pendingPrependRef.current = null;
+    hasPositionedInitialRef.current = false;
+    lastReadMarkedIdRef.current = 0;
 
     void loadInitialMessages();
+    return undefined;
+  }, [conversationId, loadInitialMessages]);
 
-    const frame = requestAnimationFrame(() => scrollToBottom(true));
-    return () => cancelAnimationFrame(frame);
-  }, [conversationId, loadInitialMessages, scrollToBottom]);
+  useEffect(() => {
+    if (conversationId === null) return undefined;
+    return () => {
+      onReadingChange?.(conversationId, false);
+    };
+  }, [conversationId, onReadingChange]);
+
+  /**
+   * First render after messages load: if there are unread messages, start at
+   * the oldest unread one so the user reads them in order instead of landing
+   * at the bottom with the earlier unread messages already marked seen.
+   */
+  useLayoutEffect(() => {
+    if (conversationId === null || isLoading || hasPositionedInitialRef.current) return;
+    const container = scrollContainerRef.current;
+    if (!container) return;
+
+    hasPositionedInitialRef.current = true;
+    messagesRef.current = messages;
+    rememberNewestMessage();
+
+    const firstUnreadId = firstUnreadMessageId(messages, currentUserId);
+    const target = firstUnreadId
+      ? container.querySelector<HTMLElement>(`[data-message-id="${firstUnreadId}"]`)
+      : null;
+
+    if (target) {
+      const containerRect = container.getBoundingClientRect();
+      const targetRect = target.getBoundingClientRect();
+      const targetTop = container.scrollTop + targetRect.top - containerRect.top;
+      container.scrollTop = Math.max(0, targetTop - 12);
+    } else {
+      container.scrollTop = container.scrollHeight;
+    }
+
+    const nearBottom = isElementNearBottom(container);
+    isNearBottomRef.current = nearBottom;
+    setIsNearBottom(nearBottom);
+    setUnseenCount(0);
+    reportReading(nearBottom);
+    if (nearBottom) {
+      markVisibleMessagesRead();
+    }
+  }, [
+    conversationId,
+    isLoading,
+    messages,
+    currentUserId,
+    rememberNewestMessage,
+    reportReading,
+    markVisibleMessagesRead,
+  ]);
+
+  /**
+   * Re-evaluate read state when the tab becomes visible/focused or the user
+   * switches away from the app.
+   */
+  useEffect(() => {
+    const handleActivityChange = (): void => {
+      reportReading(isNearBottomRef.current);
+      markVisibleMessagesRead();
+    };
+
+    document.addEventListener("visibilitychange", handleActivityChange);
+    window.addEventListener("focus", handleActivityChange);
+    window.addEventListener("blur", handleActivityChange);
+    return () => {
+      document.removeEventListener("visibilitychange", handleActivityChange);
+      window.removeEventListener("focus", handleActivityChange);
+      window.removeEventListener("blur", handleActivityChange);
+    };
+  }, [reportReading, markVisibleMessagesRead]);
 
   /**
    * Auto-scroll only while the user is at the bottom. Otherwise keep the
@@ -151,11 +293,12 @@ export function ChatWindow({
       }
       rememberNewestMessage();
       setUnseenCount(0);
+      markVisibleMessagesRead();
       return;
     }
 
     setUnseenCount(countUnseenMessages(messages, scrollAnchorRef.current, currentUserId));
-  }, [messages, currentUserId, rememberNewestMessage, scrollToBottom]);
+  }, [messages, currentUserId, rememberNewestMessage, scrollToBottom, markVisibleMessagesRead]);
 
   /**
    * Loading older messages prepends content above the viewport, which would

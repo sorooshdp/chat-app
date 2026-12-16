@@ -34,7 +34,6 @@ function toLocalMessage(msg: MessageWithSender): LocalMessage {
 interface UseChatMessagesOptions {
   conversationId: number | null;
   currentUserId: number | null;
-  onScrollToBottom: () => void;
 }
 
 interface UseChatMessagesReturn {
@@ -61,7 +60,6 @@ interface UseChatMessagesReturn {
 export function useChatMessages({
   conversationId,
   currentUserId,
-  onScrollToBottom,
 }: UseChatMessagesOptions): UseChatMessagesReturn {
   const [messages, setMessages] = useState<LocalMessage[]>([]);
   const [messageInput, setMessageInput] = useState<string>("");
@@ -120,13 +118,12 @@ export function useChatMessages({
         return [...mapped, ...concurrent];
       });
       setHasMoreMessages(hasMore);
-      requestAnimationFrame(() => onScrollToBottom());
     } catch (error) {
       console.error("Error loading messages:", error);
     } finally {
       setIsLoading(false);
     }
-  }, [conversationId, onScrollToBottom]);
+  }, [conversationId]);
 
   const handleInputChange = useCallback(
     (value: string): void => {

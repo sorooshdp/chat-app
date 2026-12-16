@@ -156,14 +156,14 @@ describe("useChatSocket incoming messages", () => {
     expect(result.current).toHaveLength(1);
   });
 
-  it("marks the conversation read for messages from the other participant", () => {
+  it("does not mark the conversation read on its own", () => {
     renderIncoming();
 
     act(() => {
       mocks.newMessage?.(serverMessage({ sender_id: 2 }));
     });
 
-    expect(mocks.markRead).toHaveBeenCalledWith(CONVERSATION_ID);
+    expect(mocks.markRead).not.toHaveBeenCalled();
   });
 });
 

@@ -24,6 +24,27 @@ interface CountableMessage {
   isLocal?: boolean;
 }
 
+interface ReadableMessage extends CountableMessage {
+  is_read?: boolean;
+}
+
+/**
+ * The oldest unread message from someone else, used as the initial scroll
+ * target when opening a conversation with unseen messages.
+ */
+export function firstUnreadMessageId<T extends ReadableMessage>(
+  messages: readonly T[],
+  currentUserId: number | null,
+): string | null {
+  if (currentUserId === null) return null;
+
+  const unread = messages.find(
+    (message) =>
+      !message.isLocal && message.sender_id !== currentUserId && message.is_read === false,
+  );
+  return unread?.id ?? null;
+}
+
 /**
  * Count messages the user has not seen yet.
  *

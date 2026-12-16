@@ -180,6 +180,19 @@ describe("socket", () => {
     expect(ids).not.toContain(3);
   });
 
+  it("markConversationRead includes the newest seen message id", async () => {
+    const { connectSocket, markConversationRead } = await import("./socket");
+    connectSocket();
+    mocks.socketInstance.connected = true;
+
+    markConversationRead(42, 99);
+
+    expect(mocks.socketInstance.emit).toHaveBeenCalledWith("conversation:markRead", {
+      conversationId: 42,
+      upToMessageId: 99,
+    });
+  });
+
   it("disconnectSocket removes listeners before nulling", async () => {
     const { connectSocket, disconnectSocket } = await import("./socket");
     connectSocket();

@@ -104,6 +104,7 @@ export function MessageBubble({
 
   return (
     <div
+      data-message-id={id}
       tabIndex={-1}
       onBlur={(e) => {
         if (!e.currentTarget.contains(e.relatedTarget)) {

@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { countUnseenMessages, isNearBottom } from "./scroll";
+import { countUnseenMessages, firstUnreadMessageId, isNearBottom } from "./scroll";
 
-function message(id: string, createdAt: string, senderId: number, extra?: { isLocal?: boolean }) {
+function message(
+  id: string,
+  createdAt: string,
+  senderId: number,
+  extra?: { isLocal?: boolean; is_read?: boolean },
+) {
   return {
     id,
     created_at: createdAt,
@@ -30,6 +35,41 @@ describe("isNearBottom", () => {
   it("honors a custom threshold", () => {
     expect(isNearBottom({ scrollHeight: 1000, scrollTop: 750, clientHeight: 200 }, 100)).toBe(true);
     expect(isNearBottom({ scrollHeight: 1000, scrollTop: 750, clientHeight: 200 }, 10)).toBe(false);
+  });
+});
+
+describe("firstUnreadMessageId", () => {
+  const me = 1;
+  const other = 2;
+
+  it("returns null without a current user or unread messages", () => {
+    const messages = [message("1", "2026-01-01T10:00:00.000Z", other, { is_read: false })];
+    expect(firstUnreadMessageId(messages, null)).toBeNull();
+    expect(
+      firstUnreadMessageId(
+        [message("1", "2026-01-01T10:00:00.000Z", other, { is_read: true })],
+        me,
+      ),
+    ).toBeNull();
+  });
+
+  it("returns the oldest unread message from someone else", () => {
+    const messages = [
+      message("1", "2026-01-01T10:00:00.000Z", other, { is_read: true }),
+      message("2", "2026-01-01T10:01:00.000Z", other, { is_read: false }),
+      message("3", "2026-01-01T10:02:00.000Z", other, { is_read: false }),
+    ];
+    expect(firstUnreadMessageId(messages, me)).toBe("2");
+  });
+
+  it("ignores own, local and already-read messages", () => {
+    const messages = [
+      message("1", "2026-01-01T10:00:00.000Z", me, { is_read: false }),
+      message("temp-2", "2026-01-01T10:01:00.000Z", other, { isLocal: true, is_read: false }),
+      message("3", "2026-01-01T10:02:00.000Z", other, { is_read: true }),
+      message("4", "2026-01-01T10:03:00.000Z", other, { is_read: false }),
+    ];
+    expect(firstUnreadMessageId(messages, me)).toBe("4");
   });
 });
 
