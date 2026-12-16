@@ -35,13 +35,12 @@ describe('ConversationService.createConversation', () => {
 
   it('accepts numeric-string participant ids and creates the DM', async () => {
     const client = makeClient(42);
-    mockedQuery.mockResolvedValueOnce({ rows: [] }); // no existing DM
     mockedConnect.mockResolvedValueOnce(client);
 
     const conversationId = await ConversationService.createConversation('10', ['5'], 'dm');
 
     expect(conversationId).toBe(42);
-    expect(mockedQuery).toHaveBeenCalledWith(expect.stringContaining('HAVING COUNT'), [10, 5]);
+    expect(client.query).toHaveBeenCalledWith(expect.stringContaining('HAVING COUNT'), [10, 5]);
     expect(client.query).toHaveBeenCalledWith(expect.stringContaining('INSERT INTO conversation'), [
       'dm',
       null,
@@ -55,7 +54,6 @@ describe('ConversationService.createConversation', () => {
 
   it('ignores id-like junk instead of dropping the whole participant', async () => {
     const client = makeClient(42);
-    mockedQuery.mockResolvedValueOnce({ rows: [] });
     mockedConnect.mockResolvedValueOnce(client);
 
     await expect(
@@ -69,10 +67,39 @@ describe('ConversationService.createConversation', () => {
   });
 
   it('returns the existing DM instead of creating a duplicate', async () => {
-    mockedQuery.mockResolvedValueOnce({ rows: [{ conversation_id: 77 }] });
+    const client = makeClient();
+    client.query.mockImplementation((sql: string) => {
+      if (sql.includes('HAVING COUNT')) {
+        return Promise.resolve({ rows: [{ conversation_id: 77 }] });
+      }
+      return Promise.resolve({ rows: [] });
+    });
+    mockedConnect.mockResolvedValueOnce(client);
 
     await expect(ConversationService.createConversation(10, ['5'], 'dm')).resolves.toBe(77);
-    expect(mockedConnect).not.toHaveBeenCalled();
+
+    expect(client.query).toHaveBeenCalledWith('COMMIT');
+    expect(client.query).not.toHaveBeenCalledWith(
+      expect.stringContaining('INSERT INTO conversation'),
+      expect.anything(),
+    );
+    expect(client.release).toHaveBeenCalledTimes(1);
+  });
+
+  it('takes the per-pair lock before looking for an existing DM', async () => {
+    const client = makeClient(42);
+    mockedConnect.mockResolvedValueOnce(client);
+
+    await ConversationService.createConversation(10, ['5'], 'dm');
+
+    const sqlCalls = client.query.mock.calls.map(([sql]) => sql as string);
+    const lockIndex = sqlCalls.findIndex((sql) => sql.includes('pg_advisory_xact_lock'));
+    const findIndex = sqlCalls.findIndex((sql) => sql.includes('HAVING COUNT'));
+    const insertIndex = sqlCalls.findIndex((sql) => sql.includes('INSERT INTO conversation'));
+
+    expect(lockIndex).toBeGreaterThan(-1);
+    expect(lockIndex).toBeLessThan(findIndex);
+    expect(findIndex).toBeLessThan(insertIndex);
   });
 
   it('rejects a DM whose only participant is the creator', async () => {
@@ -97,9 +124,9 @@ describe('ConversationService.createConversation', () => {
     const client = makeClient();
     client.query.mockImplementation((sql: string) => {
       if (sql === 'BEGIN' || sql === 'ROLLBACK') return Promise.resolve({ rows: [] });
-      return Promise.reject(new Error('duplicate key'));
+      if (sql.includes('INSERT INTO conversation')) return Promise.reject(new Error('duplicate key'));
+      return Promise.resolve({ rows: [] });
     });
-    mockedQuery.mockResolvedValueOnce({ rows: [] });
     mockedConnect.mockResolvedValueOnce(client);
 
     await expect(ConversationService.createConversation(10, ['5'], 'dm')).rejects.toThrow(

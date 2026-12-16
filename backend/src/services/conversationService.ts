@@ -1,4 +1,4 @@
-import db from "../db";
+import db, { Database } from "../db";
 import type { ConversationWithDetails, Message, User } from "../types/database";
 import { toPositiveInt } from "../utils/ids";
 
@@ -113,16 +113,33 @@ export class ConversationService {
       throw new Error("DM conversations must have exactly one other participant");
     }
 
-    if (type === "dm") {
-      const existingDM = await this.findExistingDM(creator, uniqueOtherIds[0]!);
-      if (existingDM) return existingDM;
-    }
-
     const allParticipants = [creator, ...uniqueOtherIds];
     const client = await db.connect();
 
     try {
       await client.query("BEGIN");
+
+      if (type === "dm") {
+        const otherUserId = uniqueOtherIds[0]!;
+
+        // Two "start a DM" requests for the same pair can arrive together
+        // (double click, two tabs, both users opening the chat). Without
+        // serialization both would miss the existing conversation and insert
+        // a duplicate. The advisory lock is released when the transaction
+        // ends, so the second request waits and then sees the first one's row.
+        await client.query(
+          `SELECT pg_advisory_xact_lock(
+             (LEAST($1::bigint, $2::bigint) << 32) | GREATEST($1::bigint, $2::bigint)
+           )`,
+          [creator, otherUserId],
+        );
+
+        const existingDM = await this.findExistingDM(creator, otherUserId, client);
+        if (existingDM) {
+          await client.query("COMMIT");
+          return existingDM;
+        }
+      }
 
       const { rows: convRows } = await client.query<{ id: number }>(
         `INSERT INTO conversation (type, name)
@@ -153,8 +170,12 @@ export class ConversationService {
     }
   }
 
-  private static async findExistingDM(user1: number, user2: number): Promise<number | null> {
-    const { rows } = await db.query<{ conversation_id: number }>(
+  private static async findExistingDM(
+    user1: number,
+    user2: number,
+    runner: { query: Database["query"] } = db,
+  ): Promise<number | null> {
+    const { rows } = await runner.query<{ conversation_id: number }>(
       `SELECT cp.conversation_id
        FROM conversation_participants cp
        INNER JOIN conversation c ON c.id = cp.conversation_id
@@ -162,6 +183,12 @@ export class ConversationService {
          AND cp.user_id IN ($1, $2)
        GROUP BY cp.conversation_id
        HAVING COUNT(DISTINCT cp.user_id) = 2
+       ORDER BY (
+         SELECT MAX(m.created_at)
+         FROM messages m
+         WHERE m.conversation_id = cp.conversation_id
+       ) DESC NULLS LAST,
+       cp.conversation_id ASC
        LIMIT 1`,
       [user1, user2],
     );
