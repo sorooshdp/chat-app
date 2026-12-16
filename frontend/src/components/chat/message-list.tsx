@@ -38,6 +38,13 @@ interface MessageListProps {
   onDelete: (id: string) => void;
   onEdit?: (id: string, content: string) => void;
   onReply?: (id: string, senderName: string | null, content: string) => void;
+  /**
+   * The scrollable container. Owned by the parent so it can read scroll
+   * position (to decide whether to auto-scroll) and restore it when older
+   * messages are prepended.
+   */
+  containerRef?: React.RefObject<HTMLElement | null>;
+  onScroll?: React.UIEventHandler<HTMLElement>;
 }
 
 export const MessageList = forwardRef<HTMLDivElement, MessageListProps>(function MessageList(
@@ -53,6 +60,8 @@ export const MessageList = forwardRef<HTMLDivElement, MessageListProps>(function
     onDelete,
     onEdit,
     onReply,
+    containerRef,
+    onScroll,
   },
   ref,
 ): JSX.Element {
@@ -70,7 +79,7 @@ export const MessageList = forwardRef<HTMLDivElement, MessageListProps>(function
 
   if (isLoading) {
     return (
-      <section className="flex-1 overflow-y-auto px-6 py-6 min-h-0">
+      <section ref={containerRef} onScroll={onScroll} className="flex-1 overflow-y-auto px-6 py-6 min-h-0">
         <div className="flex flex-col gap-4">
           {[...Array(5)].map((_, i) => (
             <div key={i} className={`flex ${i % 2 === 0 ? "justify-start" : "justify-end"}`}>
@@ -87,7 +96,7 @@ export const MessageList = forwardRef<HTMLDivElement, MessageListProps>(function
 
   if (messages.length === 0) {
     return (
-      <section className="flex-1 overflow-y-auto px-6 py-6 min-h-0">
+      <section ref={containerRef} onScroll={onScroll} className="flex-1 overflow-y-auto px-6 py-6 min-h-0">
         <div className="flex items-center justify-center h-full">
           <p className="text-slate-400 text-center">No messages yet. Start the conversation!</p>
         </div>
@@ -96,7 +105,7 @@ export const MessageList = forwardRef<HTMLDivElement, MessageListProps>(function
   }
 
   return (
-    <section className="flex-1 overflow-y-auto px-6 py-6 min-h-0">
+    <section ref={containerRef} onScroll={onScroll} className="flex-1 overflow-y-auto px-6 py-6 min-h-0">
       <div className="space-y-4">
         {hasMoreMessages && (
           <div className="flex justify-center mb-4">

@@ -1,4 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
+import { createRef } from "react";
 import { render, screen, fireEvent } from "@testing-library/react";
 import { MessageList, type LocalMessage } from "./message-list";
 
@@ -43,6 +44,22 @@ describe("MessageList", () => {
   it("renders messages when provided", () => {
     render(<MessageList {...defaultProps} />);
     expect(screen.getByText("First message")).toBeInTheDocument();
+  });
+
+  it("exposes its scroll container to the parent", () => {
+    const containerRef = createRef<HTMLElement>();
+    const { container } = render(<MessageList {...defaultProps} containerRef={containerRef} />);
+
+    expect(containerRef.current).toBe(container.querySelector("section"));
+  });
+
+  it("reports scroll events so the parent can track the viewport", () => {
+    const onScroll = vi.fn();
+    const { container } = render(<MessageList {...defaultProps} onScroll={onScroll} />);
+
+    fireEvent.scroll(container.querySelector("section")!);
+
+    expect(onScroll).toHaveBeenCalledTimes(1);
   });
 
   it("shows the 'Load older messages' button when hasMoreMessages is true", () => {

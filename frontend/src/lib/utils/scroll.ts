@@ -1,0 +1,52 @@
+/** Pixels from the bottom that still count as "at the bottom". */
+export const NEAR_BOTTOM_THRESHOLD_PX = 80;
+
+interface ScrollMetrics {
+  scrollHeight: number;
+  scrollTop: number;
+  clientHeight: number;
+}
+
+/** True when the scrolled element is at (or within the threshold of) its bottom. */
+export function isNearBottom(element: ScrollMetrics, threshold = NEAR_BOTTOM_THRESHOLD_PX): boolean {
+  return element.scrollHeight - element.scrollTop - element.clientHeight <= threshold;
+}
+
+interface ScrollAnchor {
+  id: string;
+  created_at: string;
+}
+
+interface CountableMessage {
+  id: string;
+  created_at: string;
+  sender_id: number;
+  isLocal?: boolean;
+}
+
+/**
+ * Count messages the user has not seen yet.
+ *
+ * `anchor` is the newest message that was visible when the user was last at
+ * the bottom of the list. Anchoring on the id keeps the count stable when
+ * older pages are prepended (those messages sit before the anchor), while the
+ * timestamp fallback covers local message ids that have since been replaced
+ * by their server ids.
+ */
+export function countUnseenMessages<T extends CountableMessage>(
+  messages: readonly T[],
+  anchor: ScrollAnchor | null,
+  currentUserId: number | null,
+): number {
+  if (anchor === null || currentUserId === null) return 0;
+
+  const anchorIndex = messages.findIndex((message) => message.id === anchor.id);
+  const anchorTime = Date.parse(anchor.created_at);
+
+  return messages.filter((message, index) => {
+    if (message.isLocal) return false;
+    if (message.sender_id === currentUserId) return false;
+    if (anchorIndex !== -1) return index > anchorIndex;
+    return Number.isFinite(anchorTime) && Date.parse(message.created_at) > anchorTime;
+  }).length;
+}
