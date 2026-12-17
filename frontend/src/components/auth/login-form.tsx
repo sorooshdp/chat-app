@@ -1,6 +1,5 @@
 import { ArrowRight, Mail } from "lucide-react";
 import { FormEvent } from "react";
-import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { PasswordField } from "./password-field";
@@ -56,11 +55,6 @@ export function LoginForm({
         disabled={isLoading}
         onPasswordChange={onPasswordChange}
         onTogglePassword={onTogglePassword}
-        footer={
-          <Link href="/reset" className="text-sm text-blue-500 hover:text-blue-700">
-            Forgot password?
-          </Link>
-        }
       />
 
       <Button

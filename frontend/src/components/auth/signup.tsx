@@ -10,7 +10,6 @@ import { AuthStatus } from "./auth-status";
 import { SignupEmailStep } from "./signup-email-step";
 import { SignupPasswordStep } from "./signup-password-step";
 import { SignupPromo } from "./signup-promo";
-import { SocialLoginButtons } from "./social-login-buttons";
 
 type Step = "EMAIL" | "PASSWORD";
 
@@ -96,8 +95,6 @@ export default function SignUp() {
                 onSubmit={handleSignup}
               />
             )}
-
-            <SocialLoginButtons />
           </CardContent>
         </Card>
       </div>

@@ -9,7 +9,6 @@ import { getApiBaseUrl } from "@/lib/utils/api-base";
 import { AuthStatus } from "./auth-status";
 import { LoginForm } from "./login-form";
 import { LoginPromo } from "./login-promo";
-import { SocialLoginButtons } from "./social-login-buttons";
 
 export default function LogIn() {
   const [showPassword, setShowPassword] = useState(false);
@@ -80,7 +79,6 @@ export default function LogIn() {
               onTogglePassword={() => setShowPassword((visible) => !visible)}
               onSubmit={handleLogin}
             />
-            <SocialLoginButtons />
           </CardContent>
         </Card>
       </div>
