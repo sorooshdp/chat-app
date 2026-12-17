@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
+import { LegalDisclaimer } from "@/components/legal-disclaimer";
 import TypeAnimation from "@/components/ui/typeAnimation";
 import Header from "./header";
 import { AboutSection } from "./about-section";
@@ -244,6 +245,7 @@ export default function Landing() {
             <Link href="/contact" className="transition-colors hover:text-amber-50">Contact</Link>
           </div>
           <p>© 2025 All rights not reserved 🤭.</p>
+          <LegalDisclaimer className="mt-2" />
           <p className="mt-2 text-xs text-slate-500">
             Nexus v{process.env["NEXT_PUBLIC_APP_VERSION"] ?? "dev"}
           </p>

@@ -6,6 +6,7 @@ import { useState } from "react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { setAuthToken } from "@/lib/utils/auth";
 import { getApiBaseUrl } from "@/lib/utils/api-base";
+import { LegalDisclaimer } from "@/components/legal-disclaimer";
 import { AuthStatus } from "./auth-status";
 import { SignupEmailStep } from "./signup-email-step";
 import { SignupPasswordStep } from "./signup-password-step";
@@ -97,6 +98,7 @@ export default function SignUp() {
             )}
           </CardContent>
         </Card>
+        <LegalDisclaimer className="mt-6 text-center" />
       </div>
     </div>
   );
