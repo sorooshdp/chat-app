@@ -1,7 +1,9 @@
 import express from 'express';
 import cors from 'cors';
 import dotenv from 'dotenv';
+import { readFileSync } from 'fs';
 import { createServer } from 'http';
+import path from 'path';
 import authRouter from './routes/auth';
 import conversationRouter from './routes/conversations';
 import userRoutes from './routes/user';
@@ -13,6 +15,18 @@ dotenv.config();
 
 const app = express();
 const httpServer = createServer(app);
+
+function getAppVersion(): string {
+  try {
+    const packageJsonPath = path.resolve(__dirname, '../package.json');
+    const parsed = JSON.parse(readFileSync(packageJsonPath, 'utf8')) as { version?: string };
+    return parsed.version ?? 'unknown';
+  } catch {
+    return process.env.npm_package_version ?? 'unknown';
+  }
+}
+
+const APP_VERSION = getAppVersion();
 
 initializeSocket(httpServer);
 
@@ -34,7 +48,7 @@ app.use(cors({
 }));
 app.use(express.json());
 app.get('/api/health', (_req, res) => {
-  res.json({ status: 'ok', timestamp: new Date().toISOString() });
+  res.json({ status: 'ok', version: APP_VERSION, timestamp: new Date().toISOString() });
 });
 
 app.use('/api/auth', authRouter);

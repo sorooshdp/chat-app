@@ -161,6 +161,41 @@ pnpm test
 pnpm build
 ```
 
+## Versioning
+
+The app follows [Semantic Versioning](https://semver.org/) (`MAJOR.MINOR.PATCH`). The root `VERSION` file is the single source of truth; `scripts/version.mjs` mirrors it into `backend/package.json` and `frontend/package.json` and `node scripts/version.mjs check` verifies they stay in sync (CI runs the check).
+
+Current version: **0.1.0**
+
+- `PATCH` for backwards-compatible fixes
+- `MINOR` for backwards-compatible features (new UI, endpoints, socket events)
+- `MAJOR` for breaking changes (existing API payloads, socket events, or required database changes)
+
+Bump the version from the repository root:
+
+```bash
+# patch | minor | major, or set an exact version
+node scripts/version.mjs bump minor
+node scripts/version.mjs set 1.0.0
+```
+
+Then commit, tag, and push the release together:
+
+```bash
+git add VERSION backend/package.json frontend/package.json
+git commit -m "chore(release): v0.2.0"
+git tag -a v0.2.0 -m "Nexus v0.2.0"
+git push --follow-tags
+```
+
+When a release needs a database change, include the SQL file in the repo and apply it before deploying the new version.
+
+Where the version is visible:
+
+- `GET /api/health` returns `{ "status": "ok", "version": "0.1.0", ... }`
+- The landing page footer shows the frontend version
+- `git tag --sort=-v:refname` lists released versions
+
 ## Production Notes
 
 - The `caddy` service is the only published entry point. It routes `/api/*` and `/socket.io/*` to the backend and everything else to the frontend.

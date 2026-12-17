@@ -244,6 +244,9 @@ export default function Landing() {
             <Link href="/contact" className="transition-colors hover:text-amber-50">Contact</Link>
           </div>
           <p>© 2025 All rights not reserved 🤭.</p>
+          <p className="mt-2 text-xs text-slate-500">
+            Nexus v{process.env["NEXT_PUBLIC_APP_VERSION"] ?? "dev"}
+          </p>
         </div>
       </footer>
     </div>
