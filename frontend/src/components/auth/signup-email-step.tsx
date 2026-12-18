@@ -39,6 +39,7 @@ export function SignupEmailStep({
             onChange={(event) => onNameChange(event.target.value)}
             placeholder="John Wick"
             className="h-12 rounded-xl border-slate-800 bg-slate-900 pl-10 text-white placeholder:text-slate-500 focus-visible:ring-blue-500"
+            maxLength={100}
             required
           />
         </div>

@@ -37,19 +37,22 @@ const signupLimiter = rateLimit({
   legacyHeaders: false,
 });
 
+const MAX_NAME_LENGTH = 100;
+
 const router: Router = Router();
 
 router.post("/login", authLimiter, async (req: Request, res: Response) => {
   const { email, pass } = req.body;
+  const normalizedEmail = typeof email === "string" ? email.trim().toLowerCase() : "";
 
-  if (!email || !pass) {
+  if (!normalizedEmail || typeof pass !== "string" || !pass) {
     return res.status(400).json({ error: "Email and password are required." });
   }
 
   try {
     const { rows: existingUsers } = await db.query<Pick<User, "id" | "email" | "name" | "pass">>(
-      "SELECT id, email, name, pass FROM users WHERE email = $1 LIMIT 1",
-      [email],
+      "SELECT id, email, name, pass FROM users WHERE LOWER(email) = $1 LIMIT 1",
+      [normalizedEmail],
     );
 
     const user = existingUsers[0];
@@ -79,9 +82,15 @@ router.post("/login", authLimiter, async (req: Request, res: Response) => {
 
 router.post("/signup", signupLimiter, async (req: Request, res: Response) => {
   const { email, name, pass } = req.body;
+  const normalizedEmail = typeof email === "string" ? email.trim().toLowerCase() : "";
+  const trimmedName = typeof name === "string" ? name.trim() : "";
 
-  if (!email || !name || !pass) {
+  if (!normalizedEmail || !trimmedName || typeof pass !== "string" || !pass) {
     return res.status(400).json({ error: "Name, email, and password are required." });
+  }
+
+  if (trimmedName.length > MAX_NAME_LENGTH) {
+    return res.status(400).json({ error: `Name must be ${MAX_NAME_LENGTH} characters or fewer.` });
   }
 
   // Server-side password validation
@@ -100,14 +109,14 @@ router.post("/signup", signupLimiter, async (req: Request, res: Response) => {
 
   // Email format validation
   const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-  if (!emailRegex.test(email)) {
+  if (!emailRegex.test(normalizedEmail)) {
     return res.status(400).json({ error: "Invalid email format." });
   }
 
   try {
     const { rows: existingUsers } = await db.query<Pick<User, "id" | "email">>(
-      "SELECT id, email FROM users WHERE email = $1 LIMIT 1",
-      [email],
+      "SELECT id, email FROM users WHERE LOWER(email) = $1 LIMIT 1",
+      [normalizedEmail],
     );
 
     if (existingUsers.length > 0) {
@@ -120,7 +129,7 @@ router.post("/signup", signupLimiter, async (req: Request, res: Response) => {
       `INSERT INTO users (email, name, pass)
        VALUES ($1, $2, $3)
        RETURNING id, email, name`,
-      [email, name, hashedPass],
+      [normalizedEmail, trimmedName, hashedPass],
     );
 
     const user = insertedRows[0];

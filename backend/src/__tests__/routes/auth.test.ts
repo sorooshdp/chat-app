@@ -125,6 +125,64 @@ describe('Authentication Routes', () => {
       expect(response.body.error).toBe('User already exists');
     });
 
+    it('should normalize email and trim name on signup', async () => {
+      const mockUser = {
+        id: 1,
+        email: 'test@example.com',
+        name: 'Test User',
+      };
+
+      mockedQuery
+        .mockResolvedValueOnce({ rows: [] })
+        .mockResolvedValueOnce({ rows: [mockUser] });
+
+      const response = await request(app)
+        .post('/api/auth/signup')
+        .send({
+          email: '  Test@Example.COM  ',
+          name: '  Test User  ',
+          pass: 'Password123!',
+        });
+
+      expect(response.status).toBe(201);
+      expect(mockedQuery).toHaveBeenNthCalledWith(
+        1,
+        expect.stringContaining('LOWER(email) = $1'),
+        ['test@example.com'],
+      );
+      expect(mockedQuery).toHaveBeenNthCalledWith(
+        2,
+        expect.stringContaining('INSERT INTO users'),
+        ['test@example.com', 'Test User', expect.any(String)],
+      );
+    });
+
+    it('should reject signup with an overly long name', async () => {
+      const response = await request(app)
+        .post('/api/auth/signup')
+        .send({
+          email: 'test@example.com',
+          name: 'a'.repeat(101),
+          pass: 'Password123!',
+        });
+
+      expect(response.status).toBe(400);
+      expect(response.body.error).toContain('Name must be 100 characters or fewer');
+    });
+
+    it('should reject a blank name after trimming', async () => {
+      const response = await request(app)
+        .post('/api/auth/signup')
+        .send({
+          email: 'test@example.com',
+          name: '   ',
+          pass: 'Password123!',
+        });
+
+      expect(response.status).toBe(400);
+      expect(response.body.error).toContain('required');
+    });
+
     it('should reject invalid email format', async () => {
       const response = await request(app)
         .post('/api/auth/signup')
@@ -166,6 +224,31 @@ describe('Authentication Routes', () => {
         email: 'test@example.com',
         name: 'Test User',
       });
+    });
+
+    it('should normalize and trim email on login', async () => {
+      const hashedPassword = await bcrypt.hash('Password123!', 10);
+      const mockUser = {
+        id: 1,
+        email: 'test@example.com',
+        name: 'Test User',
+        pass: hashedPassword,
+      };
+
+      mockedQuery.mockResolvedValueOnce({ rows: [mockUser] });
+
+      const response = await request(app)
+        .post('/api/auth/login')
+        .send({
+          email: '  Test@Example.COM  ',
+          pass: 'Password123!',
+        });
+
+      expect(response.status).toBe(200);
+      expect(mockedQuery).toHaveBeenCalledWith(
+        expect.stringContaining('LOWER(email) = $1'),
+        ['test@example.com'],
+      );
     });
 
     it('should reject login with wrong password', async () => {
