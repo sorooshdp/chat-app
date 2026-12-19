@@ -6,6 +6,7 @@ import { createServer } from 'http';
 import path from 'path';
 import authRouter from './routes/auth';
 import conversationRouter from './routes/conversations';
+import { createHealthRouter } from './routes/health';
 import userRoutes from './routes/user';
 import messageRoutes from './routes/message';
 import { initializeSocket } from './socket';
@@ -47,9 +48,7 @@ app.use(cors({
   credentials: true,
 }));
 app.use(express.json());
-app.get('/api/health', (_req, res) => {
-  res.json({ status: 'ok', version: APP_VERSION, timestamp: new Date().toISOString() });
-});
+app.use('/api/health', createHealthRouter(APP_VERSION));
 
 app.use('/api/auth', authRouter);
 app.use('/api/conversations', conversationRouter);

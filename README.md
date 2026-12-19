@@ -192,7 +192,8 @@ When a release needs a database change, include the SQL file in the repo and app
 
 Where the version is visible:
 
-- `GET /api/health` returns `{ "status": "ok", "version": "0.1.0", ... }`
+- `GET /api/health` and `GET /api/health/ready` return readiness: they run `SELECT 1` with a timeout (`HEALTH_DB_TIMEOUT_MS`, default 2000 ms) and return `{ "status": "ok", "version": "0.1.2", "checks": { "database": "ok" }, ... }`, or HTTP 503 when PostgreSQL is unavailable
+- `GET /api/health/live` is liveness only: it returns `{ "status": "ok", "version": "0.1.2", ... }` without touching the database
 - The landing page footer shows the frontend version
 - `git tag --sort=-v:refname` lists released versions
 
