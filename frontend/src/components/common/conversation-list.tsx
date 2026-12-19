@@ -205,6 +205,16 @@ export function ConversationList({
             disabled={isCreatingConversation}
           />
         </div>
+
+        <button
+          type="button"
+          onClick={() => setIsCreateGroupOpen(true)}
+          disabled={isCreatingConversation}
+          className="flex w-full items-center justify-center gap-2 rounded-xl border border-dashed border-slate-700 px-3 py-2 text-sm font-medium text-slate-300 transition hover:border-blue-600 hover:bg-blue-900/30 hover:text-white disabled:opacity-50"
+        >
+          <Users className="h-4 w-4 text-blue-400" />
+          New group
+        </button>
       </div>
 
       {isCreatingConversation && (
@@ -263,17 +273,6 @@ export function ConversationList({
         )}
         {showingUsers && (
           <>
-            <div className="px-2 pb-3">
-              <button
-                type="button"
-                onClick={() => setIsCreateGroupOpen(true)}
-                disabled={isCreatingConversation}
-                className="flex w-full items-center justify-center gap-2 rounded-xl border border-dashed border-slate-700 px-3 py-2 text-sm font-medium text-slate-300 transition hover:border-blue-600 hover:bg-blue-900/30 hover:text-white disabled:opacity-50"
-              >
-                <Users className="h-4 w-4 text-blue-400" />
-                New group
-              </button>
-            </div>
             {isSearching ? (
               <div className="px-2 space-y-2">
                 {[...Array(4)].map((_, i) => (
