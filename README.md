@@ -6,7 +6,7 @@ The whole stack runs on one server with Docker Compose: PostgreSQL, the Express/
 
 ## Tech Stack
 
-- **Frontend:** Next.js 15 (App Router), React 19, TypeScript, Tailwind CSS 4
+- **Frontend:** Next.js 16 (App Router, Turbopack), React 19, TypeScript, Tailwind CSS 4
 - **Backend:** Node.js, Express 5, TypeScript, Socket.IO
 - **Database:** PostgreSQL 16
 - **Authentication:** JWT and bcrypt
@@ -102,7 +102,7 @@ Back up the `pgdata` volume and the `.env` file. Changing `JWT_SECRET` logs ever
 
 ## Local Development
 
-Prerequisites: Node.js 20+, pnpm 10+, and Docker (for the local PostgreSQL container).
+Prerequisites: Node.js 22+, pnpm 10+, and Docker (for the local PostgreSQL container).
 
 Install dependencies:
 
@@ -151,6 +151,8 @@ pnpm dev
 ```
 
 Open [http://localhost:3000](http://localhost:3000).
+
+The frontend uses Turbopack for both `pnpm dev` and `pnpm build`. The backend dev server runs through `tsx watch`, so changes restart without a separate TypeScript compile step.
 
 Useful checks:
 
