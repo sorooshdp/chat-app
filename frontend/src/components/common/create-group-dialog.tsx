@@ -32,9 +32,7 @@ export function CreateGroupDialog({
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  // Reset the form whenever the dialog is reopened.
-  useEffect(() => {
-    if (!open) return;
+  const resetForm = useCallback((): void => {
     setName("");
     setQuery("");
     setResults([]);
@@ -42,20 +40,30 @@ export function CreateGroupDialog({
     setSelected([]);
     setError(null);
     setIsSubmitting(false);
-  }, [open]);
+  }, []);
+
+  const handleClose = useCallback((): void => {
+    resetForm();
+    onClose();
+  }, [onClose, resetForm]);
+
+  const handleQueryChange = (value: string): void => {
+    setQuery(value);
+    if (value.trim().length < 2) {
+      setResults([]);
+      setIsSearching(false);
+    } else {
+      setIsSearching(true);
+    }
+  };
 
   useEffect(() => {
     if (!open) return undefined;
 
     const trimmed = query.trim();
-    if (trimmed.length < 2) {
-      setResults([]);
-      setIsSearching(false);
-      return undefined;
-    }
+    if (trimmed.length < 2) return undefined;
 
     let cancelled = false;
-    setIsSearching(true);
     const timer = setTimeout(async () => {
       try {
         const token = getAuthToken();
@@ -145,7 +153,7 @@ export function CreateGroupDialog({
       if (response.conversation) {
         onCreated(response.conversation);
       }
-      onClose();
+      handleClose();
     } catch (submitError) {
       console.error("Error creating group:", submitError);
       setError(
@@ -161,7 +169,7 @@ export function CreateGroupDialog({
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
       role="presentation"
       onClick={(event) => {
-        if (event.target === event.currentTarget && !isSubmitting) onClose();
+        if (event.target === event.currentTarget && !isSubmitting) handleClose();
       }}
     >
       <div
@@ -177,7 +185,7 @@ export function CreateGroupDialog({
           </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={handleClose}
             disabled={isSubmitting}
             aria-label="Close create group dialog"
             className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-800 hover:text-white disabled:opacity-50"
@@ -243,7 +251,7 @@ export function CreateGroupDialog({
               <input
                 type="text"
                 value={query}
-                onChange={(event) => setQuery(event.target.value)}
+                onChange={(event) => handleQueryChange(event.target.value)}
                 placeholder="Search users to add"
                 aria-label="Search users to add"
                 autoComplete="off"
@@ -323,7 +331,7 @@ export function CreateGroupDialog({
             <div className="flex justify-end gap-2">
               <button
                 type="button"
-                onClick={onClose}
+                onClick={handleClose}
                 disabled={isSubmitting}
                 className="rounded-lg bg-slate-800 px-3 py-2 text-sm text-slate-300 transition hover:bg-slate-700 disabled:opacity-50"
               >

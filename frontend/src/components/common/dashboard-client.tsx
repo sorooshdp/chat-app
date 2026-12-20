@@ -41,7 +41,7 @@ export function DashboardClient({ initialConversations = [] }: DashboardClientPr
   const [conversationsError, setConversationsError] = useState<string | null>(null);
   const [reloadConversationsKey, setReloadConversationsKey] = useState(0);
   const [activeConversationId, setActiveConversationId] = useState<number | null>(null);
-  const [currentUserId, setCurrentUserId] = useState<number | null>(() => {
+  const [currentUserId] = useState<number | null>(() => {
     try {
       return getCurrentUserId();
     } catch {
@@ -72,15 +72,6 @@ export function DashboardClient({ initialConversations = [] }: DashboardClientPr
     conversationsRef.current = conversations;
   }, [conversations]);
 
-  useEffect(() => {
-    try {
-      const userId = getCurrentUserId();
-      setCurrentUserId(userId);
-    } catch (error) {
-      console.error("Failed to get current user ID:", error);
-    }
-  }, []);
-
   // Load conversations in the browser. Doing this in the Server Component
   // couples navigation to the API: a cold or slow backend can close the RSC
   // stream ("Connection closed.") before the page renders.
@@ -92,9 +83,6 @@ export function DashboardClient({ initialConversations = [] }: DashboardClientPr
       window.location.replace("/login");
       return;
     }
-
-    setIsLoadingConversations(true);
-    setConversationsError(null);
 
     fetchConversations(token)
       .then((conversationsFromApi) => {
@@ -128,6 +116,8 @@ export function DashboardClient({ initialConversations = [] }: DashboardClientPr
   }, [reloadConversationsKey]);
 
   const handleRetryConversations = useCallback((): void => {
+    setIsLoadingConversations(true);
+    setConversationsError(null);
     setReloadConversationsKey((key) => key + 1);
   }, []);
 

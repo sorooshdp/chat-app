@@ -5,7 +5,7 @@ import { jwtVerify } from "jose";
 function getJwtSecret(): Uint8Array {
   const secret = process.env["JWT_SECRET"];
   if (!secret) {
-    throw new Error("JWT_SECRET is required for middleware");
+    throw new Error("JWT_SECRET is required for proxy");
   }
   return new TextEncoder().encode(secret);
 }
@@ -21,7 +21,7 @@ async function isTokenValid(token: string): Promise<boolean> {
   }
 }
 
-export async function middleware(request: NextRequest) {
+export async function proxy(request: NextRequest) {
   const token = request.cookies.get("token")?.value;
   const { pathname } = request.nextUrl;
 
@@ -53,7 +53,7 @@ export async function middleware(request: NextRequest) {
 }
 
 /**
- * Configure which routes should run the middleware
+ * Configure which routes should run the proxy
  */
 export const config = {
   matcher: [

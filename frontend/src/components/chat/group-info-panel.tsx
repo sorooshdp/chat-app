@@ -41,10 +41,6 @@ export function GroupInfoPanel({
   const [isBusy, setIsBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    setRenameValue(conversation.name ?? "");
-  }, [conversation.name]);
-
   const members = useMemo(
     () => [
       { ...conversation.viewer, isViewer: true },
@@ -61,18 +57,23 @@ export function GroupInfoPanel({
     [members],
   );
 
+  const handleQueryChange = (value: string): void => {
+    setQuery(value);
+    if (value.trim().length < 2) {
+      setResults([]);
+      setIsSearching(false);
+    } else {
+      setIsSearching(true);
+    }
+  };
+
   useEffect(() => {
     if (!isOwner) return undefined;
 
     const trimmed = query.trim();
-    if (trimmed.length < 2) {
-      setResults([]);
-      setIsSearching(false);
-      return undefined;
-    }
+    if (trimmed.length < 2) return undefined;
 
     let cancelled = false;
-    setIsSearching(true);
     const timer = setTimeout(async () => {
       try {
         const token = getAuthToken();
@@ -123,6 +124,7 @@ export function GroupInfoPanel({
     setError(null);
     try {
       const updated = await renameConversation(conversation.id, trimmed, token);
+      setRenameValue(updated.name ?? trimmed);
       onConversationUpdated(updated);
     } catch (renameError) {
       console.error("Error renaming group:", renameError);
@@ -147,6 +149,7 @@ export function GroupInfoPanel({
       onConversationUpdated(updated);
       setQuery("");
       setResults([]);
+      setIsSearching(false);
     } catch (addError) {
       console.error("Error adding group member:", addError);
       setError(addError instanceof Error ? addError.message : "Failed to add member");
@@ -355,7 +358,7 @@ export function GroupInfoPanel({
                 <input
                   type="text"
                   value={query}
-                  onChange={(event) => setQuery(event.target.value)}
+                  onChange={(event) => handleQueryChange(event.target.value)}
                   placeholder="Search users"
                   aria-label="Search users to add"
                   autoComplete="off"

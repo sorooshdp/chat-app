@@ -63,7 +63,10 @@ export function ChatWindow({
   const hasPositionedInitialRef = useRef(false);
   const lastReadMarkedIdRef = useRef(Number(conversation?.viewer.last_read_message_id) || 0);
   const viewerCursorRef = useRef(Number(conversation?.viewer.last_read_message_id) || 0);
-  viewerCursorRef.current = Number(conversation?.viewer.last_read_message_id) || 0;
+
+  useEffect(() => {
+    viewerCursorRef.current = Number(conversation?.viewer.last_read_message_id) || 0;
+  }, [conversation?.viewer.last_read_message_id]);
 
   const currentUserId = useCurrentUser();
   const conversationId = conversation?.id ?? null;
@@ -210,15 +213,11 @@ export function ChatWindow({
     if (conversationId === null) return undefined;
 
     isNearBottomRef.current = true;
-    setIsNearBottom(true);
-    setUnseenCount(0);
     scrollAnchorRef.current = null;
     messagesRef.current = [];
     pendingPrependRef.current = null;
     hasPositionedInitialRef.current = false;
     lastReadMarkedIdRef.current = viewerCursorRef.current;
-    setUnreadDividerId(null);
-
     void loadInitialMessages();
     return undefined;
   }, [conversationId, loadInitialMessages]);
