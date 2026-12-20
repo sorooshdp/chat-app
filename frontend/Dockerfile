@@ -8,28 +8,35 @@
 # the API (the bundled reverse proxy does that), so the app works on any
 # domain without rebuilding.
 #
-# JWT_SECRET is intentionally NOT a build argument: the middleware bundle reads
+# JWT_SECRET is intentionally NOT a build argument: the proxy bundle reads
 # it from the environment at runtime, so the secret stays out of the image.
 # ---------------------------------------------------------------------------
-FROM node:20-alpine AS build
-RUN corepack enable && corepack prepare pnpm@10.2.0 --activate
+FROM node:22-alpine AS build
+ENV PNPM_HOME=/pnpm
+ENV PATH=$PNPM_HOME:$PATH
+ENV NEXT_TELEMETRY_DISABLED=1
+RUN corepack enable && corepack prepare pnpm@10.2.0 --activate \
+  && pnpm config set store-dir /pnpm/store
 WORKDIR /app
 
 COPY package.json pnpm-lock.yaml ./
-RUN pnpm install --frozen-lockfile
+RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
+  pnpm install --frozen-lockfile
 
 COPY . .
 
 ARG NEXT_PUBLIC_API_URL=""
 ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL
 
-RUN pnpm run build
+RUN --mount=type=cache,id=next-cache,target=/app/.next/cache \
+  pnpm run build
 
 # ---------------------------------------------------------------------------
 # Runtime image: the self-contained standalone server plus static assets.
 # ---------------------------------------------------------------------------
-FROM node:20-alpine AS runtime
+FROM node:22-alpine AS runtime
 ENV NODE_ENV=production \
+    NEXT_TELEMETRY_DISABLED=1 \
     PORT=3000 \
     HOSTNAME=0.0.0.0
 WORKDIR /app
