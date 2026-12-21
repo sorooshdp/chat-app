@@ -20,6 +20,17 @@ export function parseConversationId(payload: unknown): number | null {
   return toPositiveInt((payload as Record<string, unknown>).conversationId);
 }
 
+interface AckResponse {
+  ok: boolean;
+}
+
+/** Reply to an optional Socket.IO acknowledgement callback. */
+function replyToAck(ack: unknown, response: AckResponse): void {
+  if (typeof ack === "function") {
+    (ack as (response: AckResponse) => void)(response);
+  }
+}
+
 const JWT_SECRET = getJwtSecret();
 
 interface AuthenticatedSocket extends Socket {
@@ -137,23 +148,29 @@ export function initializeSocket(httpServer: HTTPServer): SocketIOServer {
       socket.emit("presence:list", { onlineUserIds: getOnlineUserIds() });
     }
 
-    socket.on("join:conversation", async (payload: unknown) => {
+    socket.on("join:conversation", async (payload: unknown, ack?: unknown) => {
       const conversationId = parseConversationId(payload);
-      if (!socket.user || !conversationId) return;
+      if (!socket.user || !conversationId) {
+        replyToAck(ack, { ok: false });
+        return;
+      }
 
       try {
         if (!(await isConversationParticipant(conversationId, socket.user.id))) {
           socket.emit("error", {
             message: "Not authorized to join this conversation",
           });
+          replyToAck(ack, { ok: false });
           return;
         }
 
         const roomName = `conversation:${conversationId}`;
-        socket.join(roomName);
+        await socket.join(roomName);
         console.log(`User ${socket.user.id} joined ${roomName}`);
+        replyToAck(ack, { ok: true });
       } catch (error) {
         console.error("Error joining conversation:", error);
+        replyToAck(ack, { ok: false });
       }
     });
 
@@ -165,9 +182,12 @@ export function initializeSocket(httpServer: HTTPServer): SocketIOServer {
       console.log(`User ${socket.user?.id} left ${roomName}`);
     });
 
-    socket.on("conversation:markRead", async (payload: unknown) => {
+    socket.on("conversation:markRead", async (payload: unknown, ack?: unknown) => {
       const conversationId = parseConversationId(payload);
-      if (!socket.user || !conversationId) return;
+      if (!socket.user || !conversationId) {
+        replyToAck(ack, { ok: false });
+        return;
+      }
 
       const rawUpTo =
         typeof payload === "object" && payload !== null
@@ -176,6 +196,7 @@ export function initializeSocket(httpServer: HTTPServer): SocketIOServer {
       const requestedUpTo =
         rawUpTo === undefined || rawUpTo === null ? null : toPositiveInt(rawUpTo);
       if (rawUpTo !== undefined && rawUpTo !== null && requestedUpTo === null) {
+        replyToAck(ack, { ok: false });
         return;
       }
 
@@ -192,15 +213,25 @@ export function initializeSocket(httpServer: HTTPServer): SocketIOServer {
           [conversationId, socket.user.id],
         );
         const membership = membershipRows[0];
-        if (!membership) return;
+        if (!membership) {
+          replyToAck(ack, { ok: false });
+          return;
+        }
 
         const maxId = toPositiveInt(membership.max_id ?? null);
-        if (maxId === null) return;
+        if (maxId === null) {
+          // Nothing to mark read; the client can drop this request.
+          replyToAck(ack, { ok: true });
+          return;
+        }
 
         // Never read past the newest message, and never move backwards.
         const target = Math.min(requestedUpTo ?? maxId, maxId);
         const currentCursor = toPositiveInt(membership.last_read_message_id) ?? 0;
-        if (target <= currentCursor) return;
+        if (target <= currentCursor) {
+          replyToAck(ack, { ok: true });
+          return;
+        }
 
         const { rows: updatedRows } = await db.query<{ last_read_message_id: number }>(
           `UPDATE conversation_participants
@@ -212,7 +243,11 @@ export function initializeSocket(httpServer: HTTPServer): SocketIOServer {
           [conversationId, socket.user.id, target],
         );
         const updated = updatedRows[0];
-        if (!updated) return;
+        if (!updated) {
+          // Another request advanced the cursor past this target concurrently.
+          replyToAck(ack, { ok: true });
+          return;
+        }
         const upToMessageId = toPositiveInt(updated.last_read_message_id) ?? target;
 
         // Deliver to every participant's personal room (including the
@@ -229,8 +264,10 @@ export function initializeSocket(httpServer: HTTPServer): SocketIOServer {
             upToMessageId,
           });
         }
+        replyToAck(ack, { ok: true });
       } catch (error) {
         console.error("Error marking messages as read:", error);
+        replyToAck(ack, { ok: false });
       }
     });
 

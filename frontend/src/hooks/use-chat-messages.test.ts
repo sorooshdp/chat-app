@@ -115,6 +115,31 @@ describe("loadInitialMessages", () => {
     expect(result.current.messages).toEqual([]);
     expect(result.current.isLoading).toBe(false);
   });
+
+  it("dedupes on reload, keeps the server copy and orders by id", async () => {
+    mockedFetch.mockResolvedValueOnce({
+      messages: [serverMessage({ id: 1, content: "one" }), serverMessage({ id: 2, content: "stale" })],
+      hasMore: false,
+    });
+    const { result } = renderUseChatMessages();
+    await act(async () => {
+      await result.current.loadInitialMessages();
+    });
+
+    mockedFetch.mockResolvedValueOnce({
+      messages: [
+        serverMessage({ id: 3, content: "three" }),
+        serverMessage({ id: 2, content: "fresh" }),
+      ],
+      hasMore: false,
+    });
+    await act(async () => {
+      await result.current.loadInitialMessages();
+    });
+
+    expect(result.current.messages.map((m) => m.id)).toEqual(["1", "2", "3"]);
+    expect(result.current.messages[1]?.content).toBe("fresh");
+  });
 });
 
 describe("handleInputChange", () => {
@@ -347,5 +372,210 @@ describe("handleLoadMore", () => {
 
     expect(result.current.messages).toHaveLength(1);
     expect(result.current.hasMoreMessages).toBe(false);
+  });
+});
+
+describe("syncMissedMessages", () => {
+  async function loadInitial(
+    result: { current: ReturnType<typeof useChatMessages> },
+    messages: MessageWithSender[],
+    hasMore = false,
+  ): Promise<void> {
+    mockedFetch.mockResolvedValueOnce({ messages, hasMore });
+    await act(async () => {
+      await result.current.loadInitialMessages();
+    });
+  }
+
+  it("appends messages newer than the newest known message", async () => {
+    const { result } = renderUseChatMessages();
+    await loadInitial(result, [
+      serverMessage({ id: 1, content: "old" }),
+      serverMessage({ id: 2, content: "known" }),
+    ]);
+
+    mockedFetch.mockResolvedValueOnce({
+      messages: [
+        serverMessage({ id: 2, content: "known" }),
+        serverMessage({ id: 3, content: "missed" }),
+      ],
+      hasMore: false,
+    });
+
+    await act(async () => {
+      await result.current.syncMissedMessages();
+    });
+
+    expect(mockedFetch).toHaveBeenLastCalledWith(10, "test-token", 50, undefined);
+    expect(result.current.messages.map((m) => m.id)).toEqual(["1", "2", "3"]);
+    expect(result.current.messages[2]?.content).toBe("missed");
+  });
+
+  it("walks older pages until it overlaps known history", async () => {
+    const { result } = renderUseChatMessages();
+    await loadInitial(result, [serverMessage({ id: 1 }), serverMessage({ id: 2 })]);
+
+    mockedFetch
+      .mockResolvedValueOnce({
+        messages: [serverMessage({ id: 4 }), serverMessage({ id: 5 })],
+        hasMore: true,
+      })
+      .mockResolvedValueOnce({
+        messages: [serverMessage({ id: 2 }), serverMessage({ id: 3 })],
+        hasMore: true,
+      });
+
+    await act(async () => {
+      await result.current.syncMissedMessages();
+    });
+
+    expect(mockedFetch).toHaveBeenNthCalledWith(2, 10, "test-token", 50, undefined);
+    expect(mockedFetch).toHaveBeenNthCalledWith(3, 10, "test-token", 50, "4");
+    expect(result.current.messages.map((m) => m.id)).toEqual(["1", "2", "3", "4", "5"]);
+    // We stopped once we reached known history, so hasMore is left alone.
+    expect(result.current.hasMoreMessages).toBe(false);
+  });
+
+  it("does not duplicate messages that overlap known history", async () => {
+    const { result } = renderUseChatMessages();
+    await loadInitial(result, [serverMessage({ id: 1 }), serverMessage({ id: 2 })]);
+
+    mockedFetch.mockResolvedValueOnce({
+      messages: [
+        serverMessage({ id: 2, content: "known" }),
+        serverMessage({ id: 3, content: "new" }),
+      ],
+      hasMore: false,
+    });
+
+    await act(async () => {
+      await result.current.syncMissedMessages();
+    });
+
+    expect(result.current.messages.map((m) => m.id)).toEqual(["1", "2", "3"]);
+  });
+
+  it("keeps optimistic messages at the end", async () => {
+    let resolveSend: (value: MessageWithSender) => void = () => {};
+    mockedSend.mockReturnValue(
+      new Promise<MessageWithSender>((resolve) => {
+        resolveSend = resolve;
+      }),
+    );
+
+    const { result } = renderUseChatMessages();
+    await loadInitial(result, [serverMessage({ id: 1 })]);
+
+    act(() => {
+      result.current.handleInputChange("pending");
+    });
+    let pending: Promise<void> = Promise.resolve();
+    act(() => {
+      pending = result.current.handleSendMessage(submitEvent());
+    });
+
+    mockedFetch.mockResolvedValueOnce({
+      messages: [serverMessage({ id: 2, content: "missed" })],
+      hasMore: false,
+    });
+    await act(async () => {
+      await result.current.syncMissedMessages();
+    });
+
+    expect(result.current.messages.map((m) => m.content)).toEqual([
+      "hello",
+      "missed",
+      "pending",
+    ]);
+
+    await act(async () => {
+      resolveSend(serverMessage({ id: 3, content: "pending" }));
+      await pending;
+    });
+  });
+
+  it("does nothing when already caught up", async () => {
+    const { result } = renderUseChatMessages();
+    await loadInitial(result, [serverMessage({ id: 1 }), serverMessage({ id: 2 })]);
+
+    mockedFetch.mockResolvedValueOnce({
+      messages: [serverMessage({ id: 2 })],
+      hasMore: false,
+    });
+    const before = result.current.messages;
+
+    await act(async () => {
+      await result.current.syncMissedMessages();
+    });
+
+    expect(mockedFetch).toHaveBeenCalledTimes(2);
+    expect(result.current.messages).toBe(before);
+  });
+
+  it("loads the latest page when there is no baseline yet", async () => {
+    mockedFetch.mockResolvedValueOnce({
+      messages: [serverMessage({ id: 1 }), serverMessage({ id: 2 })],
+      hasMore: true,
+    });
+    const { result } = renderUseChatMessages();
+
+    await act(async () => {
+      await result.current.syncMissedMessages();
+    });
+
+    expect(result.current.messages.map((m) => m.id)).toEqual(["1", "2"]);
+    expect(result.current.hasMoreMessages).toBe(true);
+  });
+
+  it("logs a failure and can sync again afterwards", async () => {
+    const { result } = renderUseChatMessages();
+    await loadInitial(result, [serverMessage({ id: 1 })]);
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    mockedFetch.mockRejectedValueOnce(new Error("network down"));
+    await act(async () => {
+      await result.current.syncMissedMessages();
+    });
+    expect(result.current.messages.map((m) => m.id)).toEqual(["1"]);
+    expect(consoleError).toHaveBeenCalled();
+
+    mockedFetch.mockResolvedValueOnce({
+      messages: [serverMessage({ id: 2 })],
+      hasMore: false,
+    });
+    await act(async () => {
+      await result.current.syncMissedMessages();
+    });
+
+    expect(result.current.messages.map((m) => m.id)).toEqual(["1", "2"]);
+  });
+
+  it("ignores a second sync request while one is in flight", async () => {
+    const { result } = renderUseChatMessages();
+    await loadInitial(result, [serverMessage({ id: 1 })]);
+
+    let resolveFetch: (value: { messages: MessageWithSender[]; hasMore: boolean }) => void = () => {};
+    mockedFetch.mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveFetch = resolve;
+      }),
+    );
+
+    let first: Promise<void> = Promise.resolve();
+    act(() => {
+      first = result.current.syncMissedMessages();
+    });
+    await act(async () => {
+      await result.current.syncMissedMessages();
+    });
+
+    expect(mockedFetch).toHaveBeenCalledTimes(2);
+
+    await act(async () => {
+      resolveFetch({ messages: [serverMessage({ id: 2 })], hasMore: false });
+      await first;
+    });
+
+    expect(result.current.messages.map((m) => m.id)).toEqual(["1", "2"]);
   });
 });

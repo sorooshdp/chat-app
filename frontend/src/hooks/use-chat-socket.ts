@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import type { LocalMessage } from "@/components/chat";
 import {
   connectSocket,
@@ -10,6 +10,7 @@ import {
   onTypingStart,
   onTypingStop,
   TypingEvent,
+  onConversationJoined,
   onMessageUpdated,
   onMessageDeleted,
 } from "@/lib/socket";
@@ -20,6 +21,8 @@ interface UseChatSocketOptions {
   currentUserId: number | null;
   setMessages: React.Dispatch<React.SetStateAction<LocalMessage[]>>;
   onScrollToBottom: () => void;
+  /** Called whenever the server confirms this conversation room is joined. */
+  onRoomJoined: () => void;
   typingTimeoutRef: React.MutableRefObject<NodeJS.Timeout | null>;
 }
 
@@ -33,9 +36,15 @@ export function useChatSocket({
   currentUserId,
   setMessages,
   onScrollToBottom,
+  onRoomJoined,
   typingTimeoutRef,
 }: UseChatSocketOptions): UseChatSocketReturn {
   const [typingUsers, setTypingUsers] = useState<Set<number>>(new Set());
+  const onRoomJoinedRef = useRef(onRoomJoined);
+
+  useEffect(() => {
+    onRoomJoinedRef.current = onRoomJoined;
+  });
 
   const processIncomingMessage = useCallback(
     (newMsg: MessageWithSender): void => {
@@ -104,12 +113,10 @@ export function useChatSocket({
   useEffect(() => {
     if (!conversationId || currentUserId === null) return;
 
-    // ---- ORDER MATTERS ----
     // connectSocket() must run before any on*() subscription, otherwise
     // those subscriptions attach to a null socket and silently no-op.
     try {
       connectSocket();
-      joinConversation(conversationId);
     } catch (error) {
       console.error("Failed to connect socket:", error);
       return;
@@ -153,12 +160,21 @@ export function useChatSocket({
       });
     });
 
+    const unsubscribeJoined = onConversationJoined(conversationId, () => {
+      onRoomJoinedRef.current();
+    });
+
+    // Join only after every listener is attached. The server acks once the
+    // room is live, and `onRoomJoined` then fetches anything missed in the gap.
+    joinConversation(conversationId);
+
     return () => {
       unsubscribe();
       unsubscribeTypingStart();
       unsubscribeTypingStop();
       unsubscribeUpdate();
       unsubscribeDelete();
+      unsubscribeJoined();
       leaveConversation(conversationId);
       setTypingUsers(new Set());
 

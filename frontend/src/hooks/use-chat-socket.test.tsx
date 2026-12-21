@@ -7,6 +7,7 @@ import type { MessageWithSender } from "@/lib/types/api";
 
 const mocks = vi.hoisted(() => ({
   newMessage: null as null | ((message: unknown) => void),
+  joined: null as null | (() => void),
   markRead: vi.fn(),
 }));
 
@@ -19,6 +20,12 @@ vi.mock("@/lib/socket", () => ({
     mocks.newMessage = callback;
     return () => {
       mocks.newMessage = null;
+    };
+  },
+  onConversationJoined: (_conversationId: number, callback: () => void) => {
+    mocks.joined = callback;
+    return () => {
+      mocks.joined = null;
     };
   },
   onTypingStart: () => () => {},
@@ -51,7 +58,7 @@ function serverMessage(overrides: Partial<MessageWithSender> = {}): MessageWithS
   } as MessageWithSender;
 }
 
-function renderIncoming(initial: LocalMessage[] = []) {
+function renderIncoming(initial: LocalMessage[] = [], onRoomJoined: () => void = () => {}) {
   return renderHook(() => {
     const [messages, setMessages] = useState<LocalMessage[]>(initial);
     useChatSocket({
@@ -59,6 +66,7 @@ function renderIncoming(initial: LocalMessage[] = []) {
       currentUserId: CURRENT_USER_ID,
       setMessages,
       onScrollToBottom,
+      onRoomJoined,
       typingTimeoutRef,
     });
     return messages;
@@ -68,6 +76,7 @@ function renderIncoming(initial: LocalMessage[] = []) {
 beforeEach(() => {
   mocks.markRead.mockReset();
   mocks.newMessage = null;
+  mocks.joined = null;
 });
 
 describe("useChatSocket incoming messages", () => {
@@ -141,5 +150,18 @@ describe("useChatSocket incoming messages", () => {
     });
 
     expect(mocks.markRead).not.toHaveBeenCalled();
+  });
+});
+
+describe("useChatSocket room join", () => {
+  it("calls onRoomJoined when the server acknowledges the join", () => {
+    const onRoomJoined = vi.fn();
+    renderIncoming([], onRoomJoined);
+
+    act(() => {
+      mocks.joined?.();
+    });
+
+    expect(onRoomJoined).toHaveBeenCalledTimes(1);
   });
 });

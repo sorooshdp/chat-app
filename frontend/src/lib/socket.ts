@@ -56,6 +56,29 @@ let socket: Socket | null = null;
  */
 const joinedRooms = new Set<number>();
 
+/** Callbacks waiting for a specific conversation room to be acknowledged. */
+const joinedRoomListeners = new Map<number, Set<() => void>>();
+
+/** Callbacks notified whenever an existing socket reconnects. */
+const reconnectListeners = new Set<() => void>();
+
+interface PendingRead {
+  /** Highest message id the user wants the server to mark as read. */
+  requested: number;
+  /** Message id currently awaiting a server ack, or null when idle. */
+  inFlight: number | null;
+}
+
+/**
+ * Read receipts that have not been acknowledged yet, keyed by conversation.
+ * Keeping only the highest requested id collapses a burst of reads into one
+ * request, and a reconnect can safely resend whatever is still unconfirmed.
+ */
+const pendingReads = new Map<number, PendingRead>();
+
+/** Whether the current socket instance has connected at least once. */
+let hasConnected = false;
+
 /** Attached once, not per-socket-instance. */
 let globalListenersAttached = false;
 
@@ -67,6 +90,74 @@ function log(...args: unknown[]): void {
 
 function warn(...args: unknown[]): void {
   if (isDev) console.warn(...args);
+}
+
+function notifyConversationJoined(conversationId: number): void {
+  const listeners = joinedRoomListeners.get(conversationId);
+  if (!listeners) return;
+
+  for (const listener of [...listeners]) {
+    listener();
+  }
+}
+
+/**
+ * Emit a join request and notify listeners once the server confirms the room
+ * is active. The ack is the client's guarantee that no live message for this
+ * conversation can slip through between fetching history and subscribing.
+ */
+function emitJoin(conversationId: number): void {
+  if (!socket?.connected) return;
+
+  socket.emit("join:conversation", { conversationId }, (response?: { ok?: boolean }) => {
+    const joined = response?.ok === true && joinedRooms.has(conversationId);
+    if (!joined) return;
+
+    log(`Joined conversation room: ${conversationId}`);
+    notifyConversationJoined(conversationId);
+  });
+}
+
+function clearInFlightReads(): void {
+  for (const pending of pendingReads.values()) {
+    pending.inFlight = null;
+  }
+}
+
+function flushPendingReads(): void {
+  if (!socket?.connected) return;
+
+  for (const [conversationId, pending] of pendingReads) {
+    if (pending.inFlight !== null) continue;
+
+    const target = pending.requested;
+    pending.inFlight = target;
+    socket.emit(
+      "conversation:markRead",
+      { conversationId, upToMessageId: target },
+      (response?: { ok?: boolean }) => {
+        const current = pendingReads.get(conversationId);
+        // Ignore acks for requests that were cleared by a disconnect.
+        if (!current || current.inFlight !== target) return;
+
+        current.inFlight = null;
+        if (response?.ok !== true) {
+          // The server rejected the request (for example, membership was
+          // revoked); sending the same request again would fail the same way.
+          pendingReads.delete(conversationId);
+          return;
+        }
+
+        if (current.requested <= target) {
+          pendingReads.delete(conversationId);
+          return;
+        }
+
+        // A newer message was marked read while this request was in flight.
+        flushPendingReads();
+      },
+    );
+  }
 }
 
 /**
@@ -95,7 +186,7 @@ export function connectSocket(): Socket {
     return socket;
   }
 
-  socket = io(getApiBaseUrl(), {
+  const newSocket = io(getApiBaseUrl(), {
     auth: { token },
     transports: ["websocket", "polling"],
     reconnection: true,
@@ -105,31 +196,43 @@ export function connectSocket(): Socket {
     autoConnect: true,
     withCredentials: true,
   });
+  socket = newSocket;
+  hasConnected = false;
 
   if (isDev) {
-    socket.onAny((event, ...args) => console.debug("[socket in]", event, args));
+    newSocket.onAny((event, ...args) => console.debug("[socket in]", event, args));
   }
 
-  socket.on("connect", () => {
-    log("Socket connected:", socket?.id);
+  newSocket.on("connect", () => {
+    const isReconnect = hasConnected;
+    hasConnected = true;
+    log(isReconnect ? "Socket reconnected:" : "Socket connected:", newSocket.id);
 
+    clearInFlightReads();
     for (const conversationId of joinedRooms) {
-      socket?.emit("join:conversation", { conversationId });
-      log(`Re-joining conversation room: ${conversationId}`);
+      emitJoin(conversationId);
+    }
+    flushPendingReads();
+
+    if (isReconnect) {
+      for (const listener of [...reconnectListeners]) {
+        listener();
+      }
     }
   });
 
-  socket.on("disconnect", (reason) => {
+  newSocket.on("disconnect", (reason) => {
     log("Socket disconnected:", reason);
+    clearInFlightReads();
   });
 
-  socket.on("connect_error", (error) => {
+  newSocket.on("connect_error", (error) => {
     console.error("Socket connection error:", error.message);
   });
 
   attachGlobalRecoveryListeners();
 
-  return socket;
+  return newSocket;
 }
 
 /**
@@ -169,28 +272,51 @@ export function disconnectSocket(): void {
   socket.disconnect();
   socket = null;
   joinedRooms.clear();
+  pendingReads.clear();
+  hasConnected = false;
 }
 
 /**
  * Join a conversation room. Safe to call before the socket is connected:
- * the id is recorded and the actual emit happens on `connect`.
+ * the id is recorded and the actual join happens on `connect`.
  *
- * Note: this is fire-and-forget. If you need to know the server has
- * acked the join, extend this to accept a callback and add an ack
- * handler on the server.
+ * The join is acknowledged by the server; subscribe with
+ * `onConversationJoined` to know when live delivery for this room is active.
  */
 export function joinConversation(conversationId: number): void {
   joinedRooms.add(conversationId);
+  emitJoin(conversationId);
+}
 
-  if (!socket) {
-    // connectSocket hasn't run yet; the id will be joined on connect.
-    return;
+/**
+ * Run `callback` every time the server confirms this room is joined, including
+ * after reconnects. Use it to fetch anything sent while live delivery was off.
+ */
+export function onConversationJoined(conversationId: number, callback: () => void): () => void {
+  let listeners = joinedRoomListeners.get(conversationId);
+  if (!listeners) {
+    listeners = new Set();
+    joinedRoomListeners.set(conversationId, listeners);
   }
+  listeners.add(callback);
 
-  if (socket.connected) {
-    socket.emit("join:conversation", { conversationId });
-    log(`Joining conversation room: ${conversationId}`);
-  }
+  return () => {
+    const current = joinedRoomListeners.get(conversationId);
+    if (!current) return;
+    current.delete(callback);
+    if (current.size === 0) joinedRoomListeners.delete(conversationId);
+  };
+}
+
+/**
+ * Run `callback` after the socket reconnects (not on the initial connect).
+ * Use it to refresh state that may have changed while the socket was offline.
+ */
+export function onSocketReconnect(callback: () => void): () => void {
+  reconnectListeners.add(callback);
+  return () => {
+    reconnectListeners.delete(callback);
+  };
 }
 
 export function leaveConversation(conversationId: number): void {
@@ -273,9 +399,19 @@ export function onPresenceList(callback: (event: PresenceListEvent) => void): ()
   return subscribe("presence:list", callback);
 }
 
-export function markConversationRead(conversationId: number, upToMessageId?: number): void {
-  if (!socket?.connected) return;
-  socket.emit("conversation:markRead", { conversationId, upToMessageId });
+/**
+ * Mark the conversation read up to `upToMessageId`. Safe to call while
+ * disconnected: the highest requested id per conversation is queued and sent
+ * once the socket connects, then retried after a reconnect until acked.
+ */
+export function markConversationRead(conversationId: number, upToMessageId: number): void {
+  const pending = pendingReads.get(conversationId);
+  if (pending) {
+    pending.requested = Math.max(pending.requested, upToMessageId);
+  } else {
+    pendingReads.set(conversationId, { requested: upToMessageId, inFlight: null });
+  }
+  flushPendingReads();
 }
 
 export function onMessagesRead(callback: (event: MessagesReadEvent) => void): () => void {

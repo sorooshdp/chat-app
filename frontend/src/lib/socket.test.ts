@@ -72,6 +72,12 @@ vi.mock("./utils/auth", () => ({
   getAuthToken: () => "fake.jwt.token",
 }));
 
+type AckFn = (response: { ok?: boolean }) => void;
+
+function emitCalls(event: string): unknown[][] {
+  return mocks.socketInstance.emit.mock.calls.filter((call) => call[0] === event);
+}
+
 describe("socket", () => {
   beforeEach(() => {
     vi.resetModules();
@@ -89,6 +95,7 @@ describe("socket", () => {
     expect(mocks.socketInstance.emit).toHaveBeenCalledWith(
       "join:conversation",
       { conversationId: 42 },
+      expect.any(Function),
     );
   });
 
@@ -102,6 +109,7 @@ describe("socket", () => {
     expect(mocks.socketInstance.emit).not.toHaveBeenCalledWith(
       "join:conversation",
       { conversationId: 7 },
+      expect.any(Function),
     );
 
     // Simulate the socket connecting.
@@ -111,6 +119,7 @@ describe("socket", () => {
     expect(mocks.socketInstance.emit).toHaveBeenCalledWith(
       "join:conversation",
       { conversationId: 7 },
+      expect.any(Function),
     );
   });
 
@@ -187,10 +196,190 @@ describe("socket", () => {
 
     markConversationRead(42, 99);
 
-    expect(mocks.socketInstance.emit).toHaveBeenCalledWith("conversation:markRead", {
-      conversationId: 42,
-      upToMessageId: 99,
-    });
+    expect(mocks.socketInstance.emit).toHaveBeenCalledWith(
+      "conversation:markRead",
+      {
+        conversationId: 42,
+        upToMessageId: 99,
+      },
+      expect.any(Function),
+    );
+  });
+
+  it("notifies joined listeners only after the server acknowledges the join", async () => {
+    const { connectSocket, joinConversation, onConversationJoined } = await import("./socket");
+    connectSocket();
+    mocks.socketInstance.connected = true;
+
+    const onJoined = vi.fn();
+    onConversationJoined(42, onJoined);
+    joinConversation(42);
+
+    expect(onJoined).not.toHaveBeenCalled();
+
+    const joinCall = emitCalls("join:conversation")[0];
+    (joinCall?.[2] as AckFn)({ ok: true });
+
+    expect(onJoined).toHaveBeenCalledTimes(1);
+  });
+
+  it("ignores an acknowledgement for a room that was left meanwhile", async () => {
+    const { connectSocket, joinConversation, leaveConversation, onConversationJoined } =
+      await import("./socket");
+    connectSocket();
+    mocks.socketInstance.connected = true;
+
+    const onJoined = vi.fn();
+    onConversationJoined(42, onJoined);
+    joinConversation(42);
+    leaveConversation(42);
+
+    const joinCall = emitCalls("join:conversation")[0];
+    (joinCall?.[2] as AckFn)({ ok: true });
+
+    expect(onJoined).not.toHaveBeenCalled();
+  });
+
+  it("re-joins and notifies joined listeners again after a reconnect", async () => {
+    const { connectSocket, joinConversation, onConversationJoined } = await import("./socket");
+    connectSocket();
+    mocks.socketInstance.connected = true;
+
+    const onJoined = vi.fn();
+    onConversationJoined(42, onJoined);
+    joinConversation(42);
+    (emitCalls("join:conversation")[0]?.[2] as AckFn)({ ok: true });
+    expect(onJoined).toHaveBeenCalledTimes(1);
+
+    mocks.socketInstance.emit.mockClear();
+    mocks.socketInstance.connected = false;
+    mocks.socketInstance.__fire("disconnect", "transport close");
+    mocks.socketInstance.connected = true;
+    mocks.socketInstance.__fire("connect");
+
+    const rejoined = emitCalls("join:conversation");
+    expect(rejoined).toHaveLength(1);
+    expect(rejoined[0]?.[1]).toEqual({ conversationId: 42 });
+
+    (rejoined[0]?.[2] as AckFn)({ ok: true });
+    expect(onJoined).toHaveBeenCalledTimes(2);
+  });
+
+  it("queues mark-read while disconnected and flushes it on connect", async () => {
+    const { connectSocket, markConversationRead } = await import("./socket");
+    connectSocket();
+
+    markConversationRead(42, 99);
+    expect(emitCalls("conversation:markRead")).toHaveLength(0);
+
+    mocks.socketInstance.connected = true;
+    mocks.socketInstance.__fire("connect");
+
+    const sent = emitCalls("conversation:markRead");
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.[1]).toEqual({ conversationId: 42, upToMessageId: 99 });
+    (sent[0]?.[2] as AckFn)({ ok: true });
+
+    // Once acknowledged, a later reconnect does not send it again.
+    mocks.socketInstance.emit.mockClear();
+    mocks.socketInstance.connected = false;
+    mocks.socketInstance.__fire("disconnect", "transport close");
+    mocks.socketInstance.connected = true;
+    mocks.socketInstance.__fire("connect");
+    expect(emitCalls("conversation:markRead")).toHaveLength(0);
+  });
+
+  it("retries an unacknowledged mark-read after reconnecting", async () => {
+    const { connectSocket, markConversationRead } = await import("./socket");
+    connectSocket();
+    mocks.socketInstance.connected = true;
+
+    markConversationRead(42, 99);
+    expect(emitCalls("conversation:markRead")).toHaveLength(1);
+
+    // Connection drops before the ack arrives.
+    mocks.socketInstance.emit.mockClear();
+    mocks.socketInstance.connected = false;
+    mocks.socketInstance.__fire("disconnect", "transport close");
+    mocks.socketInstance.connected = true;
+    mocks.socketInstance.__fire("connect");
+
+    const retried = emitCalls("conversation:markRead");
+    expect(retried).toHaveLength(1);
+    expect(retried[0]?.[1]).toEqual({ conversationId: 42, upToMessageId: 99 });
+  });
+
+  it("sends a newer read request only after the in-flight one is acknowledged", async () => {
+    const { connectSocket, markConversationRead } = await import("./socket");
+    connectSocket();
+    mocks.socketInstance.connected = true;
+
+    markConversationRead(42, 99);
+    markConversationRead(42, 105);
+
+    let sent = emitCalls("conversation:markRead");
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.[1]).toEqual({ conversationId: 42, upToMessageId: 99 });
+
+    (sent[0]?.[2] as AckFn)({ ok: true });
+
+    sent = emitCalls("conversation:markRead");
+    expect(sent).toHaveLength(2);
+    expect(sent[1]?.[1]).toEqual({ conversationId: 42, upToMessageId: 105 });
+
+    (sent[1]?.[2] as AckFn)({ ok: true });
+    expect(emitCalls("conversation:markRead")).toHaveLength(2);
+  });
+
+  it("keeps the highest requested read id when a lower one arrives", async () => {
+    const { connectSocket, markConversationRead } = await import("./socket");
+    connectSocket();
+
+    markConversationRead(42, 105);
+    markConversationRead(42, 99);
+
+    mocks.socketInstance.connected = true;
+    mocks.socketInstance.__fire("connect");
+
+    const sent = emitCalls("conversation:markRead");
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.[1]).toEqual({ conversationId: 42, upToMessageId: 105 });
+  });
+
+  it("drops a read request the server rejects", async () => {
+    const { connectSocket, markConversationRead } = await import("./socket");
+    connectSocket();
+    mocks.socketInstance.connected = true;
+
+    markConversationRead(42, 99);
+    const sent = emitCalls("conversation:markRead")[0];
+    (sent?.[2] as AckFn)({ ok: false });
+
+    mocks.socketInstance.emit.mockClear();
+    mocks.socketInstance.connected = false;
+    mocks.socketInstance.__fire("disconnect", "transport close");
+    mocks.socketInstance.connected = true;
+    mocks.socketInstance.__fire("connect");
+
+    expect(emitCalls("conversation:markRead")).toHaveLength(0);
+  });
+
+  it("notifies reconnect listeners only after a reconnect", async () => {
+    const { connectSocket, onSocketReconnect } = await import("./socket");
+    const onReconnect = vi.fn();
+    onSocketReconnect(onReconnect);
+
+    connectSocket();
+    mocks.socketInstance.connected = true;
+    mocks.socketInstance.__fire("connect");
+    expect(onReconnect).not.toHaveBeenCalled();
+
+    mocks.socketInstance.connected = false;
+    mocks.socketInstance.__fire("disconnect", "transport close");
+    mocks.socketInstance.connected = true;
+    mocks.socketInstance.__fire("connect");
+
+    expect(onReconnect).toHaveBeenCalledTimes(1);
   });
 
   it("disconnectSocket removes listeners before nulling", async () => {

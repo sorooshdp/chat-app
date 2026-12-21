@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useCallback, useRef } from "react";
+import { useState, useCallback, useEffect, useRef } from "react";
 import type { MessageWithSender } from "@/lib/types/api";
 import type { LocalMessage } from "@/components/chat";
 import { getAuthToken } from "@/lib/utils/auth";
@@ -9,6 +9,7 @@ import { emitTypingStart, emitTypingStop } from "@/lib/socket";
 
 /** Messages with an id starting with this prefix are local-only (not yet confirmed). */
 const TEMP_ID_PREFIX = "temp-";
+const MESSAGE_PAGE_SIZE = 50;
 
 function isTempId(id: string): boolean {
   return id.startsWith(TEMP_ID_PREFIX);
@@ -30,6 +31,42 @@ function toLocalMessage(msg: MessageWithSender): LocalMessage {
   };
 }
 
+/**
+ * Combine message lists into one oldest-first list.
+ *
+ * Server messages are ordered by numeric id and win on duplicate ids, so a
+ * fresh copy of a message replaces a stale local one. Optimistic messages
+ * without a server id yet stay at the end in their existing order.
+ */
+function mergeMessages(existing: LocalMessage[], incoming: LocalMessage[]): LocalMessage[] {
+  const byId = new Map<string, LocalMessage>();
+  for (const message of existing) byId.set(message.id, message);
+  for (const message of incoming) byId.set(message.id, message);
+
+  const confirmed: LocalMessage[] = [];
+  const pending: LocalMessage[] = [];
+  for (const message of byId.values()) {
+    if (isTempId(message.id)) {
+      pending.push(message);
+    } else {
+      confirmed.push(message);
+    }
+  }
+  confirmed.sort((a, b) => Number(a.id) - Number(b.id));
+  return [...confirmed, ...pending];
+}
+
+/** Highest confirmed server message id currently in the list, if any. */
+function newestMessageId(messages: readonly LocalMessage[]): number | null {
+  let newest: number | null = null;
+  for (const message of messages) {
+    if (isTempId(message.id)) continue;
+    const id = Number(message.id);
+    if (Number.isSafeInteger(id) && id > (newest ?? 0)) newest = id;
+  }
+  return newest;
+}
+
 interface UseChatMessagesOptions {
   conversationId: number | null;
   currentUserId: number | null;
@@ -47,6 +84,7 @@ interface UseChatMessagesReturn {
   handleLoadMore: () => Promise<void>;
   handleRetry: (messageId: string) => Promise<void>;
   loadInitialMessages: () => Promise<void>;
+  syncMissedMessages: () => Promise<void>;
   typingTimeoutRef: React.MutableRefObject<NodeJS.Timeout | null>;
   editingMessage: { id: string; content: string } | null;
   replyingTo: { id: string; senderName: string | null; content: string } | null;
@@ -67,12 +105,24 @@ export function useChatMessages({
   const [isLoadingMore, setIsLoadingMore] = useState<boolean>(false);
   const typingTimeoutRef = useRef<NodeJS.Timeout | null>(null);
   const isTypingRef = useRef<boolean>(false);
+  const messagesRef = useRef<LocalMessage[]>([]);
+  const conversationIdRef = useRef<number | null>(conversationId);
+  const isSyncingRef = useRef<boolean>(false);
   const [editingMessage, setEditingMessage] = useState<{ id: string; content: string } | null>(null);
   const [replyingTo, setReplyingTo] = useState<{
     id: string;
     senderName: string | null;
     content: string;
   } | null>(null);
+
+  useEffect(() => {
+    messagesRef.current = messages;
+  }, [messages]);
+
+  useEffect(() => {
+    conversationIdRef.current = conversationId;
+    isSyncingRef.current = false;
+  }, [conversationId]);
 
   const handleEditInit = useCallback((id: string, content: string) => {
     setEditingMessage({ id, content });
@@ -92,13 +142,13 @@ export function useChatMessages({
   }, []);
 
   const loadInitialMessages = useCallback(async (): Promise<void> => {
-    if (conversationId === null) {
+    const requestConversationId = conversationId;
+    if (requestConversationId === null) {
       setMessages([]);
       setHasMoreMessages(false);
       return;
     }
 
-    const MESSAGE_LIMIT = 50;
     setIsLoading(true);
 
     try {
@@ -108,19 +158,83 @@ export function useChatMessages({
         return;
       }
 
-      const { messages: fetchedMessages, hasMore } = await fetchMessages(conversationId, token, MESSAGE_LIMIT);
-      const mapped = fetchedMessages.map(toLocalMessage);
+      const { messages: fetchedMessages, hasMore } = await fetchMessages(
+        requestConversationId,
+        token,
+        MESSAGE_PAGE_SIZE,
+      );
+      if (conversationIdRef.current !== requestConversationId) return;
 
-      setMessages((prev) => {
-        const fetchedIds = new Set(mapped.map((m) => m.id));
-        const concurrent = prev.filter((m) => !fetchedIds.has(m.id));
-        return [...mapped, ...concurrent];
-      });
+      const mapped = fetchedMessages.map(toLocalMessage);
+      setMessages((prev) => mergeMessages(prev, mapped));
       setHasMoreMessages(hasMore);
     } catch (error) {
       console.error("Error loading messages:", error);
     } finally {
-      setIsLoading(false);
+      if (conversationIdRef.current === requestConversationId) {
+        setIsLoading(false);
+      }
+    }
+  }, [conversationId]);
+
+  /**
+   * Fetch anything newer than the newest message already in state. Called
+   * whenever the server acknowledges a room join (first open and every
+   * reconnect), so messages sent while connecting or offline are not lost.
+   */
+  const syncMissedMessages = useCallback(async (): Promise<void> => {
+    const requestConversationId = conversationId;
+    if (requestConversationId === null || isSyncingRef.current) return;
+
+    const token = getAuthToken();
+    if (!token) return;
+
+    const newestKnownId = newestMessageId(messagesRef.current);
+    isSyncingRef.current = true;
+
+    try {
+      const fetched: MessageWithSender[] = [];
+      let before: string | undefined;
+      let newestPageHasMore = false;
+
+      while (true) {
+        const { messages: page, hasMore } = await fetchMessages(
+          requestConversationId,
+          token,
+          MESSAGE_PAGE_SIZE,
+          before,
+        );
+        if (before === undefined) newestPageHasMore = hasMore;
+        fetched.push(...page);
+
+        const oldest = page[0];
+        if (!oldest || !hasMore) break;
+        // No baseline yet (for example the initial load failed): the latest
+        // page is enough.
+        if (newestKnownId === null) break;
+        // We walked back far enough to overlap history we already have.
+        if (Number(oldest.id) <= newestKnownId) break;
+        before = oldest.id.toString();
+      }
+
+      if (conversationIdRef.current !== requestConversationId) return;
+
+      if (newestKnownId === null) {
+        setHasMoreMessages(newestPageHasMore);
+      }
+
+      const missed = fetched.filter(
+        (message) => newestKnownId === null || Number(message.id) > newestKnownId,
+      );
+      if (missed.length === 0) return;
+
+      setMessages((prev) => mergeMessages(prev, missed.map(toLocalMessage)));
+    } catch (error) {
+      console.error("Error syncing missed messages:", error);
+    } finally {
+      if (conversationIdRef.current === requestConversationId) {
+        isSyncingRef.current = false;
+      }
     }
   }, [conversationId]);
 
@@ -163,10 +277,15 @@ export function useChatMessages({
         return;
       }
       const oldestMessage = messages[0];
-      const { messages: olderMessages, hasMore } = await fetchMessages(conversationId, token, 50, oldestMessage?.id);
+      const { messages: olderMessages, hasMore } = await fetchMessages(
+        conversationId,
+        token,
+        MESSAGE_PAGE_SIZE,
+        oldestMessage?.id,
+      );
 
       if (olderMessages.length > 0) {
-        setMessages((prev) => [...olderMessages.map(toLocalMessage), ...prev]);
+        setMessages((prev) => mergeMessages(prev, olderMessages.map(toLocalMessage)));
         setHasMoreMessages(hasMore);
       } else {
         setHasMoreMessages(false);
@@ -335,6 +454,7 @@ export function useChatMessages({
     handleLoadMore,
     handleRetry,
     loadInitialMessages,
+    syncMissedMessages,
     typingTimeoutRef,
     editingMessage,
     replyingTo,

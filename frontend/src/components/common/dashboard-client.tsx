@@ -15,6 +15,7 @@ import {
   onPresenceOnline,
   onPresenceOffline,
   onPresenceList,
+  onSocketReconnect,
 } from "@/lib/socket";
 import { getAuthToken, getCurrentUserId, clearAuthToken } from "@/lib/utils/auth";
 import { ApiError, fetchConversation, fetchConversations } from "@/lib/utils/api";
@@ -88,6 +89,8 @@ export function DashboardClient({ initialConversations = [] }: DashboardClientPr
       .then((conversationsFromApi) => {
         if (cancelled) return;
 
+        setConversationsError(null);
+
         // Merge instead of replacing so a `conversation:new` event that
         // arrives while this request is in flight is not lost.
         setConversations((previous) =>
@@ -104,7 +107,11 @@ export function DashboardClient({ initialConversations = [] }: DashboardClientPr
         }
 
         console.error("Failed to load conversations:", error);
-        setConversationsError("Could not load your conversations. The server may still be starting.");
+        // Keep showing the existing list when a background refresh fails;
+        // the full error state is only for when there is nothing to show.
+        if (conversationsRef.current.length === 0) {
+          setConversationsError("Could not load your conversations. The server may still be starting.");
+        }
       })
       .finally(() => {
         if (!cancelled) setIsLoadingConversations(false);
@@ -211,6 +218,11 @@ export function DashboardClient({ initialConversations = [] }: DashboardClientPr
       });
     });
 
+    const unsubscribeReconnect = onSocketReconnect(() => {
+      // Previews and unread counts may have changed while offline.
+      setReloadConversationsKey((key) => key + 1);
+    });
+
     return () => {
       unsubscribeUpdate();
       unsubscribeNew();
@@ -220,6 +232,7 @@ export function DashboardClient({ initialConversations = [] }: DashboardClientPr
       unsubscribeList();
       unsubscribeOnline();
       unsubscribeOffline();
+      unsubscribeReconnect();
     };
   }, [currentUserId]);
 

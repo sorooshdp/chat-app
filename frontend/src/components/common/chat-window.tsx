@@ -125,6 +125,7 @@ export function ChatWindow({
     handleRetry,
     handleDeleteMessage,
     loadInitialMessages,
+    syncMissedMessages,
     typingTimeoutRef,
     editingMessage,
     replyingTo,
@@ -141,6 +142,7 @@ export function ChatWindow({
     currentUserId,
     setMessages,
     onScrollToBottom: scrollToBottom,
+    onRoomJoined: syncMissedMessages,
     typingTimeoutRef,
   });
 
