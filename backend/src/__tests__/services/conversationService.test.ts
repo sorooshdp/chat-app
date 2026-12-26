@@ -288,7 +288,9 @@ describe('ConversationService group management', () => {
       return Promise.resolve({ rows: [] });
     });
     mockedConnect.mockResolvedValueOnce(missingClient);
-    await expect(ConversationService.deleteGroup(5, 10)).rejects.toMatchObject({ status: 404 });
+    await expect(ConversationService.deleteConversation(5, 10)).rejects.toMatchObject({
+      status: 404,
+    });
   });
 
   it('adds new members with a cursor at the latest message id', async () => {
@@ -400,10 +402,12 @@ describe('ConversationService group management', () => {
     });
   });
 
-  it('only lets the owner delete the group and returns all participant ids', async () => {
+  it('only lets the owner delete a group and returns all participant ids', async () => {
     const memberClient = makeScriptedClient(lockMatchers('member'));
     mockedConnect.mockResolvedValueOnce(memberClient);
-    await expect(ConversationService.deleteGroup(5, 11)).rejects.toMatchObject({ status: 403 });
+    await expect(ConversationService.deleteConversation(5, 11)).rejects.toMatchObject({
+      status: 403,
+    });
 
     const ownerClient = makeScriptedClient([
       ...lockMatchers('owner'),
@@ -413,7 +417,39 @@ describe('ConversationService group management', () => {
       ],
     ]);
     mockedConnect.mockResolvedValueOnce(ownerClient);
-    await expect(ConversationService.deleteGroup(5, 10)).resolves.toEqual([10, 11]);
+    await expect(ConversationService.deleteConversation(5, 10)).resolves.toEqual([10, 11]);
     expect(ownerClient.query).toHaveBeenCalledWith('DELETE FROM conversation WHERE id = $1', [5]);
+  });
+
+  it('lets either participant delete a direct conversation', async () => {
+    const client = makeScriptedClient([
+      ...lockMatchers('member', 'dm'),
+      [
+        'SELECT user_id FROM conversation_participants',
+        { rows: [{ user_id: 10 }, { user_id: 11 }] },
+      ],
+    ]);
+    mockedConnect.mockResolvedValueOnce(client);
+
+    await expect(ConversationService.deleteConversation(5, 11)).resolves.toEqual([10, 11]);
+    expect(client.query).toHaveBeenCalledWith('DELETE FROM conversation WHERE id = $1', [5]);
+    expect(client.query).toHaveBeenCalledWith('COMMIT');
+  });
+
+  it('rejects deletion by a non-participant and rolls back', async () => {
+    const client = makeScriptedClient([
+      ['FROM conversation WHERE id = $1 FOR UPDATE', { rows: [{ id: 5, type: 'dm' }] }],
+      ['SELECT role FROM conversation_participants', { rows: [] }],
+    ]);
+    mockedConnect.mockResolvedValueOnce(client);
+
+    await expect(ConversationService.deleteConversation(5, 99)).rejects.toMatchObject({
+      status: 404,
+    });
+    expect(client.query).toHaveBeenCalledWith('ROLLBACK');
+    expect(client.query).not.toHaveBeenCalledWith(
+      'DELETE FROM conversation WHERE id = $1',
+      expect.anything(),
+    );
   });
 });

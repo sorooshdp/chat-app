@@ -277,7 +277,7 @@ export class ConversationController {
     }
   }
 
-  static async deleteGroup(req: AuthenticatedRequest, res: Response): Promise<void> {
+  static async deleteConversation(req: AuthenticatedRequest, res: Response): Promise<void> {
     try {
       if (!req.user) {
         res.status(401).json({ error: "Unauthorized" });
@@ -290,7 +290,7 @@ export class ConversationController {
         return;
       }
 
-      const participantIds = await ConversationService.deleteGroup(
+      const participantIds = await ConversationService.deleteConversation(
         conversationId,
         req.user.id,
       );
@@ -302,7 +302,7 @@ export class ConversationController {
 
       res.json({ deleted: true });
     } catch (error) {
-      respondWithError(res, error, "Error deleting group");
+      respondWithError(res, error, "Error deleting conversation");
     }
   }
 

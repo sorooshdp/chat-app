@@ -10,6 +10,6 @@ router.post('/', authenticateToken, ConversationController.createConversation);
 router.patch('/:conversationId', authenticateToken, ConversationController.renameGroup);
 router.post('/:conversationId/participants', authenticateToken, ConversationController.addGroupParticipants);
 router.delete('/:conversationId/participants/:userId', authenticateToken, ConversationController.removeGroupParticipant);
-router.delete('/:conversationId', authenticateToken, ConversationController.deleteGroup);
+router.delete('/:conversationId', authenticateToken, ConversationController.deleteConversation);
 
 export default router;

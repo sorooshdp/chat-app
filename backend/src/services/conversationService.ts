@@ -486,12 +486,32 @@ export class ConversationService {
     }
   }
 
-  static async deleteGroup(conversationId: number, actorId: number): Promise<number[]> {
+  static async deleteConversation(conversationId: number, actorId: number): Promise<number[]> {
     const client = await db.connect();
     try {
       await client.query("BEGIN");
-      const actor = await this.lockGroupForActor(client, conversationId, actorId);
-      if (actor.role !== "owner") {
+      const { rows: conversationRows } = await client.query<{
+        id: number;
+        type: string | null;
+      }>(
+        `SELECT id, type FROM conversation WHERE id = $1 FOR UPDATE`,
+        [conversationId],
+      );
+      const conversation = conversationRows[0];
+      if (!conversation) {
+        throw new ConversationServiceError("Conversation not found", 404);
+      }
+
+      const { rows: memberRows } = await client.query<{ role: ParticipantRole }>(
+        `SELECT role FROM conversation_participants
+         WHERE conversation_id = $1 AND user_id = $2`,
+        [conversationId, actorId],
+      );
+      const member = memberRows[0];
+      if (!member) {
+        throw new ConversationServiceError("Conversation not found", 404);
+      }
+      if (conversation.type === "group" && member.role !== "owner") {
         throw new ConversationServiceError("Only the group owner can delete the group", 403);
       }
 
@@ -508,7 +528,7 @@ export class ConversationService {
       await client.query("ROLLBACK");
       if (error instanceof ConversationServiceError) throw error;
       const message = error instanceof Error ? error.message : "Unknown error";
-      throw new Error(`Failed to delete group: ${message}`);
+      throw new Error(`Failed to delete conversation: ${message}`);
     } finally {
       client.release();
     }
