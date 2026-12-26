@@ -160,7 +160,7 @@ export async function deleteConversation(conversationId: number, token: string):
     headers: { Authorization: `Bearer ${token}` },
   });
 
-  if (!response.ok) await throwApiError(response, "Failed to delete group");
+  if (!response.ok) await throwApiError(response, "Failed to delete conversation");
 }
 
 export async function fetchMessages(

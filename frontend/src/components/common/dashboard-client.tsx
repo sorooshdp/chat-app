@@ -1,7 +1,10 @@
 "use client";
 
+"use client";
+
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import type { JSX } from "react";
+import { Menu } from "lucide-react";
 import { ConversationList } from "@/components/common/conversation-list";
 import { ChatWindow } from "@/components/common/chat-window";
 import type { ConversationWithDetails } from "@/lib/types/api";
@@ -42,6 +45,7 @@ export function DashboardClient({ initialConversations = [] }: DashboardClientPr
   const [conversationsError, setConversationsError] = useState<string | null>(null);
   const [reloadConversationsKey, setReloadConversationsKey] = useState(0);
   const [activeConversationId, setActiveConversationId] = useState<number | null>(null);
+  const [isSidebarOpen, setIsSidebarOpen] = useState(true);
   const [currentUserId] = useState<number | null>(() => {
     try {
       return getCurrentUserId();
@@ -190,9 +194,10 @@ export function DashboardClient({ initialConversations = [] }: DashboardClientPr
       setConversations((prev) =>
         prev.filter((conversation) => !isSameId(conversation.id, event.conversationId)),
       );
-      setActiveConversationId((current) =>
-        isSameId(current, event.conversationId) ? null : current,
-      );
+      if (isSameId(activeConversationIdRef.current, event.conversationId)) {
+        setActiveConversationId(null);
+        setIsSidebarOpen(true);
+      }
       if (isSameId(readingConversationIdRef.current, event.conversationId)) {
         readingConversationIdRef.current = null;
       }
@@ -238,6 +243,26 @@ export function DashboardClient({ initialConversations = [] }: DashboardClientPr
 
   const handleConversationSelect = useCallback((conversationId: number): void => {
     setActiveConversationId(conversationId);
+    if (
+      typeof window !== "undefined" &&
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(max-width: 767px)").matches
+    ) {
+      setIsSidebarOpen(false);
+    }
+  }, []);
+
+  const handleCloseConversation = useCallback((): void => {
+    setActiveConversationId(null);
+    setIsSidebarOpen(true);
+  }, []);
+
+  const handleOpenSidebar = useCallback((): void => {
+    setIsSidebarOpen(true);
+  }, []);
+
+  const handleToggleSidebar = useCallback((): void => {
+    setIsSidebarOpen((open) => !open);
   }, []);
 
   const handleConversationRead = useCallback(
@@ -272,9 +297,10 @@ export function DashboardClient({ initialConversations = [] }: DashboardClientPr
     setConversations((prev) =>
       prev.filter((conversation) => !isSameId(conversation.id, conversationId)),
     );
-    setActiveConversationId((current) =>
-      isSameId(current, conversationId) ? null : current,
-    );
+    if (isSameId(activeConversationIdRef.current, conversationId)) {
+      setActiveConversationId(null);
+      setIsSidebarOpen(true);
+    }
     if (isSameId(readingConversationIdRef.current, conversationId)) {
       readingConversationIdRef.current = null;
     }
@@ -299,28 +325,53 @@ export function DashboardClient({ initialConversations = [] }: DashboardClientPr
   }, []);
 
   return (
-    <div className="flex min-h-screen bg-black text-white">
+    <div className="relative flex min-h-screen bg-black text-white">
+      {isSidebarOpen && activeConversationId !== null && (
+        <button
+          type="button"
+          aria-label="Close sidebar"
+          className="fixed inset-0 z-30 bg-black/60 md:hidden"
+          onClick={() => setIsSidebarOpen(false)}
+        />
+      )}
       <ConversationList
         conversations={conversations}
         activeConversationId={activeConversationId}
         onConversationSelect={handleConversationSelect}
         onConversationCreated={handleConversationCreated}
+        onConversationRemoved={handleConversationRemoved}
         onlineUsers={onlineUsers}
-        isHidden={activeConversationId !== null}
+        isOpen={isSidebarOpen}
+        onToggleSidebar={handleToggleSidebar}
         isLoading={isLoadingConversations}
         loadError={conversationsError}
         onRetryLoad={handleRetryConversations}
       />
+      {!isSidebarOpen && activeConversationId === null && (
+        <button
+          type="button"
+          onClick={handleOpenSidebar}
+          aria-label="Open Menu"
+          aria-controls="conversation-sidebar"
+          aria-expanded={false}
+          title="Open sidebar"
+          className="fixed left-4 top-4 z-30 rounded-md p-2 text-blue-400 hover:bg-blue-900 focus:outline-none focus:ring-2 focus:ring-blue-600"
+        >
+          <Menu className="h-6 w-6" />
+        </button>
+      )}
       <ChatWindow
         key={activeConversationId || "empty-chat"}
         conversation={activeConversation}
-        onClose={() => setActiveConversationId(null)}
+        onClose={handleCloseConversation}
         isOtherUserOnline={isOtherUserOnline}
         onlineUsers={onlineUsers}
         onConversationRead={handleConversationRead}
         onConversationUpdated={handleConversationUpdated}
         onConversationRemoved={handleConversationRemoved}
         onReadingChange={handleReadingChange}
+        isSidebarOpen={isSidebarOpen}
+        onOpenSidebar={handleOpenSidebar}
       />
     </div>
   );

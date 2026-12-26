@@ -1,14 +1,14 @@
 "use client";
 
 import { JSX, useState, useEffect, useCallback, useRef } from "react";
-import { Search, Menu, Plus, LogOut, Loader2, RefreshCw, Users } from "lucide-react";
+import { Search, Menu, Plus, LogOut, Loader2, RefreshCw, Users, X } from "lucide-react";
 import type { ConversationWithDetails, UserProfile } from "@/lib/types/api";
 import { ConversationItem } from "./conversation-item";
 import { UserSearchItem } from "./user-search-item";
 import { CreateGroupDialog } from "./create-group-dialog";
 import { getAuthToken, clearAuthToken } from "@/lib/utils/auth";
 import { getDisplayName, isSameId } from "@/lib/utils/conversation";
-import { searchUsers, createConversation } from "@/lib/utils/api";
+import { searchUsers, createConversation, deleteConversation } from "@/lib/utils/api";
 import { disconnectSocket } from "@/lib/socket";
 
 interface ConversationListProps {
@@ -16,8 +16,10 @@ interface ConversationListProps {
   activeConversationId: number | null;
   onConversationSelect: (conversationId: number) => void;
   onConversationCreated: (conversation: ConversationWithDetails) => void;
+  onConversationRemoved: (conversationId: number) => void;
   onlineUsers: Set<number>;
-  isHidden?: boolean;
+  isOpen: boolean;
+  onToggleSidebar: () => void;
   isLoading?: boolean;
   loadError?: string | null;
   onRetryLoad?: () => void;
@@ -28,8 +30,10 @@ export function ConversationList({
   activeConversationId,
   onConversationSelect,
   onConversationCreated,
+  onConversationRemoved,
   onlineUsers,
-  isHidden = false,
+  isOpen,
+  onToggleSidebar,
   isLoading = false,
   loadError = null,
   onRetryLoad,
@@ -40,9 +44,12 @@ export function ConversationList({
   const [isSearching, setIsSearching] = useState<boolean>(false);
   const [isCreatingConversation, setIsCreatingConversation] = useState<boolean>(false);
   const [isCreateGroupOpen, setIsCreateGroupOpen] = useState<boolean>(false);
+  const [deletingConversationId, setDeletingConversationId] = useState<number | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   // State updates are async, so a double click can fire two create requests
   // before the button is disabled. The ref blocks the second one immediately.
   const creatingConversationRef = useRef<boolean>(false);
+  const deletingConversationRef = useRef<boolean>(false);
 
   const filteredConversations = conversations.filter((conv) => {
     const displayName = getDisplayName(conv);
@@ -132,6 +139,42 @@ export function ConversationList({
     [onConversationCreated],
   );
 
+  const handleDeleteConversation = useCallback(
+    async (conversation: ConversationWithDetails): Promise<void> => {
+      if (deletingConversationRef.current) return;
+
+      const isGroup = conversation.type === "group";
+      const displayName = getDisplayName(conversation);
+      const confirmation = isGroup
+        ? `Delete "${displayName}" for everyone? This cannot be undone.`
+        : `Delete conversation with ${displayName}? This will remove it for both participants.`;
+      if (!window.confirm(confirmation)) return;
+
+      const token = getAuthToken();
+      if (!token) {
+        setDeleteError("Authentication error. Please log in again.");
+        return;
+      }
+
+      deletingConversationRef.current = true;
+      setDeletingConversationId(conversation.id);
+      setDeleteError(null);
+      try {
+        await deleteConversation(conversation.id, token);
+        onConversationRemoved(conversation.id);
+      } catch (error) {
+        console.error("Error deleting conversation:", error);
+        setDeleteError(
+          error instanceof Error ? error.message : "Failed to delete conversation",
+        );
+      } finally {
+        deletingConversationRef.current = false;
+        setDeletingConversationId(null);
+      }
+    },
+    [onConversationRemoved],
+  );
+
   const showingConversations = searchMode === "conversations";
   const showingUsers = searchMode === "users";
 
@@ -144,12 +187,23 @@ export function ConversationList({
   };
 
   return (
-    <aside className={`relative w-full md:w-80 md:min-w-65 md:max-w-xs bg-slate-900 border-r border-slate-800 flex flex-col transition-transform duration-300 ease-in-out ${
-      isHidden ? "hidden md:flex" : "flex"
-    }`}>
+    <aside
+      id="conversation-sidebar"
+      aria-label="Conversations"
+      aria-hidden={!isOpen}
+      inert={!isOpen}
+      className={`fixed inset-y-0 left-0 z-40 flex w-full flex-col border-r border-slate-800 bg-slate-900 transition-transform duration-300 ease-in-out md:static md:z-auto md:w-80 md:min-w-65 md:max-w-xs md:shrink-0 ${
+        isOpen ? "translate-x-0" : "-translate-x-full md:hidden"
+      }`}
+    >
       <div className="absolute top-4 left-4 right-4 z-20 flex items-center justify-between">
         <button
-          aria-label="Open Menu"
+          type="button"
+          onClick={onToggleSidebar}
+          aria-label="Close Menu"
+          aria-controls="conversation-sidebar"
+          aria-expanded={true}
+          title="Close sidebar"
           className="p-2 rounded-md hover:bg-blue-900 focus:outline-none focus:ring-2 focus:ring-blue-600"
         >
           <Menu className="w-6 h-6 text-blue-400" />
@@ -223,6 +277,23 @@ export function ConversationList({
         </div>
       )}
 
+      {deleteError && (
+        <div
+          role="alert"
+          className="mx-4 mb-2 flex items-start justify-between gap-2 rounded-lg border border-red-900 bg-red-900/20 px-3 py-2 text-xs text-red-300"
+        >
+          <span>{deleteError}</span>
+          <button
+            type="button"
+            onClick={() => setDeleteError(null)}
+            aria-label="Dismiss delete error"
+            className="shrink-0 rounded p-0.5 hover:bg-red-900/50"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
+
       <nav className="flex-1 overflow-y-auto">
         {showingConversations && (
           <>
@@ -263,6 +334,15 @@ export function ConversationList({
                       conversation={conversation}
                       isActive={isSameId(conversation.id, activeConversationId)}
                       onSelect={() => onConversationSelect(conversation.id)}
+                      onDelete={
+                        !isGroup || conversation.viewer.role === "owner"
+                          ? handleDeleteConversation
+                          : undefined
+                      }
+                      isDeleting={
+                        deletingConversationId !== null &&
+                        isSameId(deletingConversationId, conversation.id)
+                      }
                       isOnline={isOnline}
                     />
                   );

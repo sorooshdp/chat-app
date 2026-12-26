@@ -5,6 +5,8 @@ import type { JSX } from "react";
 import { ArrowDown } from "lucide-react";
 import type { ConversationWithDetails } from "@/lib/types/api";
 import { getDisplayName, getSharedReadCursor } from "@/lib/utils/conversation";
+import { getAuthToken } from "@/lib/utils/auth";
+import { deleteConversation } from "@/lib/utils/api";
 import {
   countUnseenMessages,
   firstUnreadMessageId,
@@ -24,6 +26,8 @@ interface ChatWindowProps {
   onConversationUpdated?: (conversation: ConversationWithDetails) => void;
   onConversationRemoved?: (conversationId: number) => void;
   onReadingChange?: (conversationId: number, reading: boolean) => void;
+  isSidebarOpen?: boolean;
+  onOpenSidebar?: () => void;
 }
 
 function isPageActive(): boolean {
@@ -41,6 +45,8 @@ export function ChatWindow({
   onConversationUpdated,
   onConversationRemoved,
   onReadingChange,
+  isSidebarOpen = true,
+  onOpenSidebar,
 }: ChatWindowProps): JSX.Element {
   const scrollContainerRef = useRef<HTMLElement | null>(null);
 
@@ -50,6 +56,9 @@ export function ChatWindow({
   const [unseenCount, setUnseenCount] = useState(0);
   const [showGroupInfo, setShowGroupInfo] = useState(false);
   const [unreadDividerId, setUnreadDividerId] = useState<string | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [isDeletingConversation, setIsDeletingConversation] = useState(false);
+  const deletingConversationRef = useRef(false);
 
   /**
    * Newest message that was visible while the user sat at the bottom. Newer
@@ -388,6 +397,46 @@ export function ChatWindow({
     );
   }, [conversation, currentUserId]);
 
+  const canDeleteConversation = useMemo(() => {
+    if (!conversation) return false;
+    if (conversation.type !== "group") return true;
+    return conversation.viewer.role === "owner";
+  }, [conversation]);
+
+  const handleDeleteConversation = useCallback(async (): Promise<void> => {
+    if (!conversation || !canDeleteConversation || deletingConversationRef.current) return;
+
+    const isGroup = conversation.type === "group";
+    const displayName = getDisplayName(conversation);
+    const confirmation = isGroup
+      ? `Delete "${displayName}" for everyone? This cannot be undone.`
+      : `Delete conversation with ${displayName}? This will remove it for both participants.`;
+    if (!window.confirm(confirmation)) return;
+
+    const token = getAuthToken();
+    if (!token) {
+      setDeleteError("Authentication error. Please log in again.");
+      return;
+    }
+
+    deletingConversationRef.current = true;
+    setIsDeletingConversation(true);
+    setDeleteError(null);
+    try {
+      await deleteConversation(conversation.id, token);
+      onConversationRemoved?.(conversation.id);
+      onClose();
+    } catch (error) {
+      console.error("Error deleting conversation:", error);
+      setDeleteError(
+        error instanceof Error ? error.message : "Failed to delete conversation",
+      );
+    } finally {
+      deletingConversationRef.current = false;
+      setIsDeletingConversation(false);
+    }
+  }, [conversation, canDeleteConversation, onConversationRemoved, onClose]);
+
   if (!conversation) {
     return (
       <main className="flex-1 hidden md:flex items-center justify-center bg-linear-to-br from-black via-slate-900 to-blue-950">
@@ -424,8 +473,22 @@ export function ChatWindow({
           isGroup ? `${memberCount} members · ${onlineMemberCount} online` : null
         }
         onOpenInfo={isGroup ? () => setShowGroupInfo(true) : undefined}
+        onOpenSidebar={isSidebarOpen ? undefined : onOpenSidebar}
+        onDeleteConversation={
+          canDeleteConversation ? () => void handleDeleteConversation() : undefined
+        }
+        isDeletingConversation={isDeletingConversation}
         onBack={onClose}
       />
+
+      {deleteError && (
+        <p
+          role="alert"
+          className="mx-4 mt-3 rounded-lg border border-red-900 bg-red-900/20 px-3 py-2 text-sm text-red-300"
+        >
+          {deleteError}
+        </p>
+      )}
 
       <MessageList
         containerRef={scrollContainerRef}

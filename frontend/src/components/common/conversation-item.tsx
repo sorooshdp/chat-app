@@ -1,7 +1,7 @@
 "use client";
 
 import Image from "next/image";
-import { Users } from "lucide-react";
+import { Loader2, Trash2, Users } from "lucide-react";
 import type { ConversationWithDetails } from "@/lib/types/api";
 import { JSX, memo } from "react";
 import {
@@ -14,6 +14,8 @@ interface ConversationItemProps {
   conversation: ConversationWithDetails;
   isActive?: boolean;
   onSelect?: () => void;
+  onDelete?: ((conversation: ConversationWithDetails) => void) | undefined;
+  isDeleting?: boolean;
   isOnline?: boolean;
 }
 
@@ -21,6 +23,8 @@ export const ConversationItem = memo(function ConversationItem({
   conversation,
   isActive = false,
   onSelect,
+  onDelete,
+  isDeleting = false,
   isOnline = false,
 }: ConversationItemProps): JSX.Element {
   const isGroup = conversation.type === "group";
@@ -42,12 +46,15 @@ export const ConversationItem = memo(function ConversationItem({
     : "No messages yet";
 
   return (
-    <li>
+    <li
+      className={`group flex items-center rounded-lg transition ${
+        isActive ? "bg-blue-900" : "hover:bg-blue-900/50"
+      }`}
+    >
       <button
+        type="button"
         onClick={onSelect}
-        className={`w-full flex items-center py-3 px-2 rounded-lg transition group ${
-          isActive ? "bg-blue-900" : "hover:bg-blue-900/50"
-        }`}
+        className="flex min-w-0 flex-1 items-center rounded-lg px-2 py-3 text-left transition focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
         aria-label={isGroup ? `Open group ${displayName}` : `Open conversation with ${displayName}`}
       >
         <div className="relative w-10 h-10 mr-3 shrink-0">
@@ -96,6 +103,26 @@ export const ConversationItem = memo(function ConversationItem({
 
         {timestamp && <span className="text-xs text-blue-400 ml-2 shrink-0">{timestamp}</span>}
       </button>
+      {onDelete && (
+        <button
+          type="button"
+          onClick={() => onDelete(conversation)}
+          disabled={isDeleting}
+          aria-label={
+            isGroup
+              ? `Delete group ${displayName}`
+              : `Delete conversation with ${displayName}`
+          }
+          title={isGroup ? "Delete group" : "Delete conversation"}
+          className="mr-1 shrink-0 rounded-md p-2 text-slate-500 transition hover:bg-red-900/50 hover:text-red-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-red-500 disabled:opacity-50"
+        >
+          {isDeleting ? (
+            <Loader2 className="h-4 w-4 animate-spin" />
+          ) : (
+            <Trash2 className="h-4 w-4" />
+          )}
+        </button>
+      )}
     </li>
   );
 }, areConversationPropsEqual);
@@ -109,6 +136,9 @@ function areConversationPropsEqual(
   return (
     prev.conversation === next.conversation &&
     prev.isActive === next.isActive &&
-    prev.isOnline === next.isOnline
+    prev.isOnline === next.isOnline &&
+    prev.onSelect === next.onSelect &&
+    prev.onDelete === next.onDelete &&
+    prev.isDeleting === next.isDeleting
   );
 }

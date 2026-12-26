@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { ApiError, fetchConversations } from "@/lib/utils/api";
+import { ApiError, deleteConversation, fetchConversations } from "@/lib/utils/api";
 import type { ConversationWithDetails } from "@/lib/types/api";
 
 const fetchMock = vi.fn();
@@ -68,5 +68,35 @@ describe("fetchConversations", () => {
     fetchMock.mockResolvedValue(jsonResponse({ conversations: null }));
 
     await expect(fetchConversations("token-123")).resolves.toEqual([]);
+  });
+});
+
+describe("deleteConversation", () => {
+  beforeEach(() => {
+    fetchMock.mockReset();
+  });
+
+  it("sends a DELETE request with the auth token", async () => {
+    fetchMock.mockResolvedValue(jsonResponse({ deleted: true }));
+
+    await expect(deleteConversation(42, "token-123")).resolves.toBeUndefined();
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      expect.stringContaining("/api/conversations/42"),
+      expect.objectContaining({
+        method: "DELETE",
+        headers: { Authorization: "Bearer token-123" },
+      }),
+    );
+  });
+
+  it("throws the server error for a failed deletion", async () => {
+    fetchMock.mockResolvedValue(jsonResponse({ error: "Forbidden" }, 403));
+
+    await expect(deleteConversation(42, "token-123")).rejects.toMatchObject({
+      name: "ApiError",
+      status: 403,
+      message: "Forbidden",
+    });
   });
 });
