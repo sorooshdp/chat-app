@@ -49,6 +49,7 @@ vi.mock("@/lib/socket", () => {
     onPresenceList: vi.fn(unsubscribe),
     onPresenceOffline: vi.fn(unsubscribe),
     onPresenceOnline: vi.fn(unsubscribe),
+    onSocketReconnect: vi.fn(unsubscribe),
   };
 });
 
