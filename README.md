@@ -185,7 +185,7 @@ To add a migration, create the next numbered file (for example `002_add_reaction
 
 The app follows [Semantic Versioning](https://semver.org/) (`MAJOR.MINOR.PATCH`). The root `VERSION` file is the single source of truth; `scripts/version.mjs` mirrors it into `backend/package.json` and `frontend/package.json` and `node scripts/version.mjs check` verifies they stay in sync (CI runs the check).
 
-Current version: **0.2.1**
+Current version: **0.3.0**
 
 - `PATCH` for backwards-compatible fixes
 - `MINOR` for backwards-compatible features (new UI, endpoints, socket events)
@@ -203,8 +203,8 @@ Then commit, tag, and push the release together:
 
 ```bash
 git add VERSION backend/package.json frontend/package.json
-git commit -m "chore(release): v0.2.1"
-git tag -a v0.2.1 -m "Nexus v0.2.1"
+git commit -m "chore(release): v0.3.0"
+git tag -a v0.3.0 -m "Nexus v0.3.0"
 git push --follow-tags
 ```
 
@@ -212,8 +212,8 @@ When a release needs a database change, include the SQL file in the repo and app
 
 Where the version is visible:
 
-- `GET /api/health` and `GET /api/health/ready` return readiness: they run `SELECT 1` with a timeout (`HEALTH_DB_TIMEOUT_MS`, default 2000 ms) and return `{ "status": "ok", "version": "0.2.1", "checks": { "database": "ok" }, ... }`, or HTTP 503 when PostgreSQL is unavailable
-- `GET /api/health/live` is liveness only: it returns `{ "status": "ok", "version": "0.2.1", ... }` without touching the database
+- `GET /api/health` and `GET /api/health/ready` return readiness: they run `SELECT 1` with a timeout (`HEALTH_DB_TIMEOUT_MS`, default 2000 ms) and return `{ "status": "ok", "version": "0.3.0", "checks": { "database": "ok" }, ... }`, or HTTP 503 when PostgreSQL is unavailable
+- `GET /api/health/live` is liveness only: it returns `{ "status": "ok", "version": "0.3.0", ... }` without touching the database
 - The landing page footer shows the frontend version
 - `git tag --sort=-v:refname` lists released versions
 
