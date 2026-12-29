@@ -5,7 +5,7 @@ coverage
 .env.*
 *.log
 __tests__
-db
+db/*.sql
 jest.config.js
 docker-compose.yml
 Dockerfile

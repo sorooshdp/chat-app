@@ -42,6 +42,7 @@ WORKDIR /app
 
 COPY --from=prod-deps /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
+COPY db/migrations ./db/migrations
 COPY package.json ./
 
 USER node

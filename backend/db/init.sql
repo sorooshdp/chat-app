@@ -1,3 +1,6 @@
+-- Baseline schema for fresh local/Docker databases.
+-- Existing databases are upgraded by the migrations in db/migrations/.
+
 CREATE EXTENSION IF NOT EXISTS pg_trgm;
 
 CREATE TABLE IF NOT EXISTS users (
