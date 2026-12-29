@@ -11,6 +11,7 @@ import userRoutes from './routes/user';
 import messageRoutes from './routes/message';
 import { initializeSocket } from './socket';
 import db from "./db"
+import { runMigrations } from './db/migrate';
 
 dotenv.config();
 
@@ -78,15 +79,25 @@ app.use((
 });
 
 const PORT = process.env.PORT || 3000;
-httpServer.listen(PORT, async () => {
+
+async function start(): Promise<void> {
   try {
+    const applied = await runMigrations(db);
+    if (applied.length > 0) {
+      console.log(`Applied database migrations: ${applied.join(', ')}`);
+    }
     // Clear stale online statuses left behind if a previous process crashed
     await db.query(`UPDATE users SET status = 'offline' WHERE status = 'online'`);
   } catch (err) {
-    console.error('Database startup check failed:', err);
+    console.error('Database startup failed:', err);
+    await db.end().catch(() => undefined);
+    process.exit(1);
   }
-  console.log(`Backend running on port ${PORT}`);
-});
+
+  httpServer.listen(PORT, () => {
+    console.log(`Backend running on port ${PORT}`);
+  });
+}
 
 const shutdown = (): void => {
   httpServer.close(async () => {
@@ -96,3 +107,5 @@ const shutdown = (): void => {
 };
 process.on('SIGTERM', shutdown);
 process.on('SIGINT', shutdown);
+
+void start();

@@ -17,6 +17,8 @@
     "db:up": "docker compose up -d",
     "db:down": "docker compose down",
     "db:init": "docker compose exec -T db psql -U nexus -d nexus -f /docker-entrypoint-initdb.d/01-init.sql",
+    "db:migrate": "tsx src/db/migrate-cli.ts",
+    "db:migrate:prod": "node dist/db/migrate-cli.js",
     "test": "jest",
     "test:watch": "jest --watch",
     "test:coverage": "jest --coverage"
