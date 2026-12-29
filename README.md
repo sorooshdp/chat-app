@@ -1,6 +1,6 @@
 # Nexus Chat App
 
-Nexus is a self-hostable real-time chat application for direct and group conversations. It includes authentication, presence, typing indicators, read receipts, message editing, replies, conversation deletion, and a responsive web interface with a collapsible dashboard sidebar.
+Nexus is a self-hostable real-time chat application for direct and group conversations. It includes authentication, presence, user profiles and account settings (display name, status, avatar, and password change), typing indicators, read receipts, message editing, replies, conversation deletion, and a responsive web interface with a collapsible dashboard sidebar.
 
 The whole stack runs on one server with Docker Compose: PostgreSQL, the Express/Socket.IO API, the Next.js frontend, and a Caddy reverse proxy that can provide automatic HTTPS.
 
@@ -179,13 +179,32 @@ In the Docker image, run them with:
 docker compose exec backend node dist/db/migrate-cli.js
 ```
 
-To add a migration, create the next numbered file (for example `002_add_reactions.sql`). Never edit a migration that has already been applied; add a new one instead. The migration integration test in `backend/src/__tests__/db/migrate.integration.test.ts` runs against PostgreSQL in CI when `MIGRATIONS_TEST_DATABASE_URL` is set.
+To add a migration, create the next numbered file (for example `003_add_reactions.sql`). Never edit a migration that has already been applied; add a new one instead. The migration integration test in `backend/src/__tests__/db/migrate.integration.test.ts` runs against PostgreSQL in CI when `MIGRATIONS_TEST_DATABASE_URL` is set.
+
+`002_profile_status.sql` converts `users.status` from the old `online`/`offline` presence flag into an optional user-authored profile status (up to 80 characters) and clears legacy presence values. Live online/offline presence continues to be tracked in memory by Socket.IO and persisted through `last_seen`.
+
+## Profile and Account Settings
+
+Open the settings dialog from the gear button in the dashboard sidebar. It has two sections:
+
+- **Profile:** display name (required, up to 100 characters), optional status (up to 80 characters), and avatar. Upload a PNG, JPEG, WebP, or GIF up to 5 MB, or paste an `http(s)` image URL. Uploads are resized in the browser to at most 512 px and sent as a base64 data URL of at most 2 MB; the backend verifies the declared type against the file signature. Remove the photo to clear the avatar.
+- **Password:** change the password by confirming the current one. The new password uses the same policy as signup (at least 8 characters, with an uppercase letter, a number, and a special character) and must differ from the current password.
+
+The profile status is separate from live presence, so setting a status such as "In a meeting" never overwrites whether you are online. API endpoints (all require the `Authorization: Bearer <token>` header):
+
+| Method | Endpoint | Description |
+|---|---|---|
+| `GET` | `/api/users/me` | Return the current user's profile as `{ "user": { ... } }` |
+| `PATCH` | `/api/users/me` | Update any of `name`, `avatar_url`, and `status`; send `null` or a blank string to clear `avatar_url`/`status` |
+| `PUT` | `/api/users/me/password` | Change the password with `{ "currentPassword": "...", "newPassword": "..." }` |
+
+`avatar_url` accepts an `http(s)` URL up to 2048 characters or a base64 data URL for PNG, JPEG, WebP, or GIF up to 2 MB. JSON request bodies are capped at 3 MB so an avatar data URL fits alongside the rest of the payload. Password changes are rate limited to 5 attempts per 15 minutes per IP (`PASSWORD_CHANGE_RATE_LIMIT_MAX`). The frontend renders avatars with `next/image` image optimization disabled so arbitrary remote URLs and uploaded data URLs work without a remote-pattern allowlist.
 
 ## Versioning
 
 The app follows [Semantic Versioning](https://semver.org/) (`MAJOR.MINOR.PATCH`). The root `VERSION` file is the single source of truth; `scripts/version.mjs` mirrors it into `backend/package.json` and `frontend/package.json` and `node scripts/version.mjs check` verifies they stay in sync (CI runs the check).
 
-Current version: **0.3.0**
+Current version: **0.4.0**
 
 - `PATCH` for backwards-compatible fixes
 - `MINOR` for backwards-compatible features (new UI, endpoints, socket events)
@@ -203,8 +222,8 @@ Then commit, tag, and push the release together:
 
 ```bash
 git add VERSION backend/package.json frontend/package.json
-git commit -m "chore(release): v0.3.0"
-git tag -a v0.3.0 -m "Nexus v0.3.0"
+git commit -m "chore(release): v0.4.0"
+git tag -a v0.4.0 -m "Nexus v0.4.0"
 git push --follow-tags
 ```
 
@@ -212,8 +231,8 @@ When a release needs a database change, include the SQL file in the repo and app
 
 Where the version is visible:
 
-- `GET /api/health` and `GET /api/health/ready` return readiness: they run `SELECT 1` with a timeout (`HEALTH_DB_TIMEOUT_MS`, default 2000 ms) and return `{ "status": "ok", "version": "0.3.0", "checks": { "database": "ok" }, ... }`, or HTTP 503 when PostgreSQL is unavailable
-- `GET /api/health/live` is liveness only: it returns `{ "status": "ok", "version": "0.3.0", ... }` without touching the database
+- `GET /api/health` and `GET /api/health/ready` return readiness: they run `SELECT 1` with a timeout (`HEALTH_DB_TIMEOUT_MS`, default 2000 ms) and return `{ "status": "ok", "version": "0.4.0", "checks": { "database": "ok" }, ... }`, or HTTP 503 when PostgreSQL is unavailable
+- `GET /api/health/live` is liveness only: it returns `{ "status": "ok", "version": "0.4.0", ... }` without touching the database
 - The landing page footer shows the frontend version
 - `git tag --sort=-v:refname` lists released versions
 
