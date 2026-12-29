@@ -94,7 +94,7 @@ PUBLIC_URL=http://203.0.113.10:8080
 | View backend logs | `docker compose logs -f backend` |
 | Stop the stack | `docker compose down` |
 | Stop and delete all data | `docker compose down -v` |
-| Update after `git pull` | `docker compose up -d --build` |
+| Update after `git pull` | `docker compose up -d --build` (backend applies pending migrations on startup) |
 | Back up the database | `docker compose exec db pg_dump -U nexus nexus > backup.sql` |
 | Open a database shell | `docker compose exec db psql -U nexus -d nexus` |
 
@@ -162,6 +162,24 @@ pnpm typecheck
 pnpm test
 pnpm build
 ```
+
+## Database Migrations
+
+The backend applies pending SQL migrations automatically at startup and records each applied file in the `schema_migrations` table. Migration files live in `backend/db/migrations/` and run in numeric filename order, each inside its own transaction. `backend/db/init.sql` remains the baseline for fresh Docker volumes; existing databases, including older group-chat schemas, are upgraded safely by the baseline migration.
+
+Apply pending migrations manually from `backend/`:
+
+```bash
+pnpm db:migrate
+```
+
+In the Docker image, run them with:
+
+```bash
+docker compose exec backend node dist/db/migrate-cli.js
+```
+
+To add a migration, create the next numbered file (for example `002_add_reactions.sql`). Never edit a migration that has already been applied; add a new one instead. The migration integration test in `backend/src/__tests__/db/migrate.integration.test.ts` runs against PostgreSQL in CI when `MIGRATIONS_TEST_DATABASE_URL` is set.
 
 ## Versioning
 
