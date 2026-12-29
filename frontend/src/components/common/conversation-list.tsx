@@ -1,7 +1,7 @@
 "use client";
 
 import { JSX, useState, useEffect, useCallback, useRef } from "react";
-import { Search, Menu, Plus, LogOut, Loader2, RefreshCw, Users, X } from "lucide-react";
+import { Search, Menu, Plus, LogOut, Loader2, RefreshCw, Settings, Users, X } from "lucide-react";
 import type { ConversationWithDetails, UserProfile } from "@/lib/types/api";
 import { ConversationItem } from "./conversation-item";
 import { UserSearchItem } from "./user-search-item";
@@ -20,6 +20,7 @@ interface ConversationListProps {
   onlineUsers: Set<number>;
   isOpen: boolean;
   onToggleSidebar: () => void;
+  onOpenSettings?: () => void;
   isLoading?: boolean;
   loadError?: string | null;
   onRetryLoad?: () => void;
@@ -34,6 +35,7 @@ export function ConversationList({
   onlineUsers,
   isOpen,
   onToggleSidebar,
+  onOpenSettings,
   isLoading = false,
   loadError = null,
   onRetryLoad,
@@ -208,14 +210,27 @@ export function ConversationList({
         >
           <Menu className="w-6 h-6 text-blue-400" />
         </button>
-        <button
-          onClick={handleLogout}
-          aria-label="Log out"
-          className="p-2 rounded-md hover:bg-red-900/50 focus:outline-none focus:ring-2 focus:ring-red-600 transition-colors"
-          title="Log out"
-        >
-          <LogOut className="w-5 h-5 text-red-400" />
-        </button>
+        <div className="flex items-center gap-1">
+          {onOpenSettings && (
+            <button
+              type="button"
+              onClick={onOpenSettings}
+              aria-label="Open settings"
+              className="p-2 rounded-md hover:bg-blue-900 focus:outline-none focus:ring-2 focus:ring-blue-600 transition-colors"
+              title="Settings"
+            >
+              <Settings className="w-5 h-5 text-slate-300" />
+            </button>
+          )}
+          <button
+            onClick={handleLogout}
+            aria-label="Log out"
+            className="p-2 rounded-md hover:bg-red-900/50 focus:outline-none focus:ring-2 focus:ring-red-600 transition-colors"
+            title="Log out"
+          >
+            <LogOut className="w-5 h-5 text-red-400" />
+          </button>
+        </div>
       </div>
 
       <div className="p-4 pt-16 bg-slate-900 space-y-3">

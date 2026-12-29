@@ -1,3 +1,15 @@
+/**
+ * Matches the backend password policy. Returns the first validation message
+ * or null when the password is acceptable.
+ */
+export function validatePassword(pass: string): string | null {
+  if (pass.length < 8) return "Password must be at least 8 characters.";
+  if (!/[A-Z]/.test(pass)) return "Password must contain at least one uppercase letter.";
+  if (!/[0-9]/.test(pass)) return "Password must contain at least one number.";
+  if (!/[^A-Za-z0-9]/.test(pass)) return "Password must contain at least one special character.";
+  return null;
+}
+
 export function getPasswordStrength(pass: string): number {
   if (!pass) return 0;
   let strength = 0;

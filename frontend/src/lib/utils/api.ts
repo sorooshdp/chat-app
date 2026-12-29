@@ -38,6 +38,60 @@ export async function fetchConversations(token: string): Promise<ConversationWit
   return Array.isArray(data.conversations) ? data.conversations : [];
 }
 
+export interface UpdateCurrentUserInput {
+  name?: string;
+  avatar_url?: string | null;
+  status?: string | null;
+}
+
+export async function fetchCurrentUser(token: string): Promise<UserProfile> {
+  const response = await fetch(`${API_URL}/api/users/me`, {
+    headers: { Authorization: `Bearer ${token}` },
+    cache: "no-store",
+  });
+
+  if (!response.ok) await throwApiError(response, "Failed to load profile");
+  const data = await response.json();
+  if (!data?.user) throw new ApiError("Failed to load profile", 500);
+  return data.user as UserProfile;
+}
+
+export async function updateCurrentUser(
+  input: UpdateCurrentUserInput,
+  token: string,
+): Promise<UserProfile> {
+  const response = await fetch(`${API_URL}/api/users/me`, {
+    method: "PATCH",
+    headers: {
+      Authorization: `Bearer ${token}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(input),
+  });
+
+  if (!response.ok) await throwApiError(response, "Failed to update profile");
+  const data = await response.json();
+  if (!data?.user) throw new ApiError("Failed to update profile", 500);
+  return data.user as UserProfile;
+}
+
+export async function changePassword(
+  currentPassword: string,
+  newPassword: string,
+  token: string,
+): Promise<void> {
+  const response = await fetch(`${API_URL}/api/users/me/password`, {
+    method: "PUT",
+    headers: {
+      Authorization: `Bearer ${token}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ currentPassword, newPassword }),
+  });
+
+  if (!response.ok) await throwApiError(response, "Failed to update password");
+}
+
 export async function searchUsers(query: string, token: string): Promise<UserProfile[]> {
   if (query.trim().length < 2) return [];
 

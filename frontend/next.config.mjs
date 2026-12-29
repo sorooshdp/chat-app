@@ -7,6 +7,10 @@ const { version } = require("./package.json");
 const nextConfig = {
   // Emit a self-contained server bundle for the Docker runtime image.
   output: "standalone",
+  images: {
+    // Avatars can be arbitrary http(s) URLs or small uploaded data URLs.
+    unoptimized: true,
+  },
   env: {
     // Bumped through scripts/version.mjs; shown in the UI footer.
     NEXT_PUBLIC_APP_VERSION: version,

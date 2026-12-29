@@ -5,6 +5,7 @@ import type { JSX } from "react";
 import { Menu } from "lucide-react";
 import { ConversationList } from "@/components/common/conversation-list";
 import { ChatWindow } from "@/components/common/chat-window";
+import { ProfileSettingsDialog } from "@/components/common/profile-settings-dialog";
 import type { ConversationWithDetails } from "@/lib/types/api";
 import {
   connectSocket,
@@ -44,6 +45,7 @@ export function DashboardClient({ initialConversations = [] }: DashboardClientPr
   const [reloadConversationsKey, setReloadConversationsKey] = useState(0);
   const [activeConversationId, setActiveConversationId] = useState<number | null>(null);
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
+  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [currentUserId] = useState<number | null>(() => {
     try {
       return getCurrentUserId();
@@ -259,6 +261,14 @@ export function DashboardClient({ initialConversations = [] }: DashboardClientPr
     setIsSidebarOpen(true);
   }, []);
 
+  const handleOpenSettings = useCallback((): void => {
+    setIsSettingsOpen(true);
+  }, []);
+
+  const handleCloseSettings = useCallback((): void => {
+    setIsSettingsOpen(false);
+  }, []);
+
   const handleToggleSidebar = useCallback((): void => {
     setIsSidebarOpen((open) => !open);
   }, []);
@@ -341,6 +351,7 @@ export function DashboardClient({ initialConversations = [] }: DashboardClientPr
         onlineUsers={onlineUsers}
         isOpen={isSidebarOpen}
         onToggleSidebar={handleToggleSidebar}
+        onOpenSettings={handleOpenSettings}
         isLoading={isLoadingConversations}
         loadError={conversationsError}
         onRetryLoad={handleRetryConversations}
@@ -358,6 +369,7 @@ export function DashboardClient({ initialConversations = [] }: DashboardClientPr
           <Menu className="h-6 w-6" />
         </button>
       )}
+      <ProfileSettingsDialog open={isSettingsOpen} onClose={handleCloseSettings} />
       <ChatWindow
         key={activeConversationId || "empty-chat"}
         conversation={activeConversation}

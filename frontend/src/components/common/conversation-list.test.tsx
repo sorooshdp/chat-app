@@ -107,6 +107,15 @@ describe("ConversationList", () => {
     expect(props.onToggleSidebar).toHaveBeenCalledTimes(1);
   });
 
+  it("opens settings from the sidebar", () => {
+    const onOpenSettings = vi.fn();
+    renderList([], { onOpenSettings });
+
+    fireEvent.click(screen.getByRole("button", { name: "Open settings" }));
+
+    expect(onOpenSettings).toHaveBeenCalledTimes(1);
+  });
+
   it("marks the sidebar hidden and inert when closed", () => {
     const { container } = renderList([], { isOpen: false });
 

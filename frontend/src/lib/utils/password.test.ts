@@ -3,7 +3,23 @@ import {
   getPasswordStrength,
   getStrengthText,
   getStrengthColor,
+  validatePassword,
 } from "@/lib/utils/password";
+
+describe("validatePassword", () => {
+  it("accepts passwords that satisfy the shared policy", () => {
+    expect(validatePassword("Password123!")).toBeNull();
+  });
+
+  it.each([
+    ["short1!", "at least 8 characters"],
+    ["lowercase123!", "uppercase letter"],
+    ["NoNumbers!", "number"],
+    ["Password123", "special character"],
+  ])("rejects %j with a helpful message", (password, message) => {
+    expect(validatePassword(password)).toContain(message);
+  });
+});
 
 describe("getPasswordStrength", () => {
   it("returns 0 for an empty password", () => {

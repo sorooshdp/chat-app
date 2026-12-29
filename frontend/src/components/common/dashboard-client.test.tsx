@@ -1,13 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { DashboardClient } from "./dashboard-client";
-import { fetchConversations } from "@/lib/utils/api";
+import { fetchConversations, fetchCurrentUser } from "@/lib/utils/api";
 import type { ConversationWithDetails } from "@/lib/types/api";
 
 vi.mock("@/components/common/conversation-list", () => ({
   ConversationList: (props: {
     isOpen: boolean;
     onToggleSidebar: () => void;
+    onOpenSettings?: () => void;
     onConversationSelect: (conversationId: number) => void;
   }) => (
     <div data-testid="sidebar" data-open={String(props.isOpen)}>
@@ -17,6 +18,11 @@ vi.mock("@/components/common/conversation-list", () => ({
       <button type="button" onClick={props.onToggleSidebar}>
         Close Menu
       </button>
+      {props.onOpenSettings && (
+        <button type="button" onClick={props.onOpenSettings}>
+          Open settings
+        </button>
+      )}
     </div>
   ),
 }));
@@ -70,9 +76,13 @@ vi.mock("@/lib/utils/api", () => ({
   },
   fetchConversations: vi.fn(),
   fetchConversation: vi.fn(),
+  fetchCurrentUser: vi.fn(),
+  updateCurrentUser: vi.fn(),
+  changePassword: vi.fn(),
 }));
 
 const mockedFetchConversations = vi.mocked(fetchConversations);
+const mockedFetchCurrentUser = vi.mocked(fetchCurrentUser);
 
 const conversation: ConversationWithDetails = {
   id: 7,
@@ -111,6 +121,14 @@ describe("DashboardClient sidebar controls", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockedFetchConversations.mockResolvedValue([conversation]);
+    mockedFetchCurrentUser.mockResolvedValue({
+      id: 1,
+      name: "Alice",
+      email: "alice@example.com",
+      avatar_url: null,
+      status: null,
+      last_seen: null,
+    });
   });
 
   it("reopens the sidebar from the chat header menu button", async () => {
@@ -138,5 +156,22 @@ describe("DashboardClient sidebar controls", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Open Menu" }));
     expect(screen.getByTestId("sidebar")).toHaveAttribute("data-open", "true");
+  });
+
+  it("opens profile settings from the sidebar and loads the current profile", async () => {
+    render(<DashboardClient initialConversations={[conversation]} />);
+    await waitFor(() => expect(mockedFetchConversations).toHaveBeenCalled());
+
+    fireEvent.click(screen.getByRole("button", { name: "Open settings" }));
+
+    expect(
+      screen.getByRole("dialog", { name: "Profile & account" }),
+    ).toBeInTheDocument();
+    await waitFor(() =>
+      expect(mockedFetchCurrentUser).toHaveBeenCalledWith("token-123"),
+    );
+    await waitFor(() =>
+      expect(screen.getByLabelText("Display name")).toHaveValue("Alice"),
+    );
   });
 });
