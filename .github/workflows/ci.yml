@@ -22,6 +22,20 @@ jobs:
     defaults:
       run:
         working-directory: backend
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: nexus
+          POSTGRES_PASSWORD: nexus_test_password
+          POSTGRES_DB: nexus_migrations_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U nexus -d nexus_migrations_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -50,6 +64,8 @@ jobs:
 
       - name: Test
         run: pnpm test
+        env:
+          MIGRATIONS_TEST_DATABASE_URL: postgresql://nexus:nexus_test_password@localhost:5432/nexus_migrations_test
 
       - name: Build
         run: pnpm run build
