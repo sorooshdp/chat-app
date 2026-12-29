@@ -48,7 +48,9 @@ app.use(cors({
   },
   credentials: true,
 }));
-app.use(express.json());
+// Allows a 2 MB avatar data URL plus surrounding JSON while still bounding
+// request bodies for every route.
+app.use(express.json({ limit: '3mb' }));
 app.use('/api/health', createHealthRouter(APP_VERSION));
 
 app.use('/api/auth', authRouter);
@@ -86,8 +88,6 @@ async function start(): Promise<void> {
     if (applied.length > 0) {
       console.log(`Applied database migrations: ${applied.join(', ')}`);
     }
-    // Clear stale online statuses left behind if a previous process crashed
-    await db.query(`UPDATE users SET status = 'offline' WHERE status = 'online'`);
   } catch (err) {
     console.error('Database startup failed:', err);
     await db.end().catch(() => undefined);

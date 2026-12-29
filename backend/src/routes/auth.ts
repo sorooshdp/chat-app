@@ -4,6 +4,7 @@ import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import db from "../db";
 import type { User } from "../types/database";
+import { validatePasswordStrength } from "../utils/passwordValidation";
 
 // Require JWT_SECRET - fail fast if not configured
 const JWT_SECRET = process.env.JWT_SECRET;
@@ -94,17 +95,9 @@ router.post("/signup", signupLimiter, async (req: Request, res: Response) => {
   }
 
   // Server-side password validation
-  if (pass.length < 8) {
-    return res.status(400).json({ error: "Password must be at least 8 characters." });
-  }
-  if (!/[A-Z]/.test(pass)) {
-    return res.status(400).json({ error: "Password must contain at least one uppercase letter." });
-  }
-  if (!/[0-9]/.test(pass)) {
-    return res.status(400).json({ error: "Password must contain at least one number." });
-  }
-  if (!/[^A-Za-z0-9]/.test(pass)) {
-    return res.status(400).json({ error: "Password must contain at least one special character." });
+  const passwordError = validatePasswordStrength(pass);
+  if (passwordError) {
+    return res.status(400).json({ error: passwordError });
   }
 
   // Email format validation

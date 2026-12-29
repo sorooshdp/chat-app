@@ -15,6 +15,7 @@ process.env.DATABASE_URL = 'postgresql://test:test@localhost:5432/nexus_test';
 // lowers these values on purpose.
 process.env.AUTH_RATE_LIMIT_MAX = '10000';
 process.env.SIGNUP_RATE_LIMIT_MAX = '10000';
+process.env.PASSWORD_CHANGE_RATE_LIMIT_MAX = '10000';
 
 global.console = {
   ...console,

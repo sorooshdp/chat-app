@@ -135,8 +135,10 @@ export function initializeSocket(httpServer: HTTPServer): SocketIOServer {
 
       void (async () => {
         try {
+          // Live presence is tracked in onlineUsers; status is the user's
+          // profile status and must not be overwritten by connections.
           await db.query(
-            `UPDATE users SET status = 'online', last_seen = NOW() WHERE id = $1`,
+            `UPDATE users SET last_seen = NOW() WHERE id = $1`,
             [userId],
           );
           console.log(`User ${userId} marked online`);
@@ -312,7 +314,7 @@ export function initializeSocket(httpServer: HTTPServer): SocketIOServer {
             void (async () => {
               try {
                 await db.query(
-                  `UPDATE users SET status = 'offline', last_seen = NOW() WHERE id = $1`,
+                  `UPDATE users SET last_seen = NOW() WHERE id = $1`,
                   [userId],
                 );
                 console.log(`User ${userId} marked offline`);

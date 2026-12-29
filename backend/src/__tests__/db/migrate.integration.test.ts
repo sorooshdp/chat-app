@@ -93,12 +93,22 @@ describeWithPostgres("database migrations integration", () => {
 
     const applied = await runMigrations(migrationDatabase);
     expect(applied).toContain("001_initial_schema.sql");
+    expect(applied).toContain("002_profile_status.sql");
 
     const messages = await pool.query<{ content: string }>(
       "SELECT content FROM messages WHERE conversation_id = $1",
       [conversationId],
     );
     expect(messages.rows).toEqual([{ content: "keep me" }]);
+
+    // The legacy presence value is cleared and arbitrary profile statuses are
+    // accepted after 002_profile_status.sql.
+    const migratedUser = await pool.query<{ status: string | null }>(
+      "SELECT status FROM users WHERE id = $1",
+      [userId],
+    );
+    expect(migratedUser.rows[0]?.status).toBeNull();
+    await pool.query("UPDATE users SET status = 'In a meeting' WHERE id = $1", [userId]);
 
     const secondRun = await runMigrations(migrationDatabase);
     expect(secondRun).toEqual([]);
