@@ -2,7 +2,7 @@
 
 import type { JSX } from "react";
 import Image from "next/image";
-import { ArrowLeft, Info, Loader2, Menu, Trash2, Users } from "lucide-react";
+import { ArrowLeft, Info, Loader2, Trash2, Users } from "lucide-react";
 
 interface ChatHeaderProps {
   displayName: string;
@@ -12,7 +12,6 @@ interface ChatHeaderProps {
   /** e.g. "5 members · 2 online" for groups. */
   memberSummary?: string | null | undefined;
   onOpenInfo?: (() => void) | undefined;
-  onOpenSidebar?: (() => void) | undefined;
   onDeleteConversation?: (() => void) | undefined;
   isDeletingConversation?: boolean;
   onBack: () => void;
@@ -25,7 +24,6 @@ export function ChatHeader({
   isGroup = false,
   memberSummary = null,
   onOpenInfo,
-  onOpenSidebar,
   onDeleteConversation,
   isDeletingConversation = false,
   onBack,
@@ -57,20 +55,6 @@ export function ChatHeader({
     </button>
   );
 
-  const openSidebarButton = onOpenSidebar && (
-    <button
-      type="button"
-      onClick={onOpenSidebar}
-      aria-label="Open Menu"
-      aria-controls="conversation-sidebar"
-      aria-expanded={false}
-      title="Open sidebar"
-      className="p-2 rounded-lg text-blue-400 transition hover:bg-blue-900 focus:outline-none focus:ring-2 focus:ring-blue-600"
-    >
-      <Menu className="w-5 h-5" />
-    </button>
-  );
-
   const deleteButton = onDeleteConversation && (
     <button
       type="button"
@@ -90,11 +74,10 @@ export function ChatHeader({
 
   return (
     <>
-      <div className="md:hidden flex items-center p-4 border-b border-slate-800 bg-slate-900/90 backdrop-blur-md shrink-0">
-        {openSidebarButton}
+      <div className="md:hidden flex items-center p-4 pl-16 border-b border-slate-800 bg-slate-900/90 backdrop-blur-md shrink-0">
         <button
           onClick={onBack}
-          className="p-2 mr-3 ml-1 rounded hover:bg-blue-800 text-slate-400 transition"
+          className="p-2 mr-3 rounded hover:bg-blue-800 text-slate-400 transition"
           aria-label="Back to contacts"
         >
           <ArrowLeft className="w-6 h-6" />
@@ -112,7 +95,6 @@ export function ChatHeader({
       </div>
 
       <header className="hidden md:flex items-center p-4 border-b border-slate-800 bg-slate-900/90 backdrop-blur-md shrink-0">
-        {openSidebarButton && <div className="mr-2">{openSidebarButton}</div>}
         {isGroup ? (
           <div className="w-10 h-10 rounded-full bg-slate-700 border-2 border-blue-700 flex items-center justify-center mr-3 shrink-0">
             <Users className="w-5 h-5 text-blue-300" />

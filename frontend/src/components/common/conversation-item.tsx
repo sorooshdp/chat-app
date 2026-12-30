@@ -1,7 +1,6 @@
 "use client";
 
-import Image from "next/image";
-import { Loader2, Trash2, Users } from "lucide-react";
+import { Loader2, Trash2 } from "lucide-react";
 import type { ConversationWithDetails } from "@/lib/types/api";
 import { JSX, memo } from "react";
 import {
@@ -9,6 +8,7 @@ import {
   getLastMessageSenderLabel,
 } from "@/lib/utils/conversation";
 import { formatTimestamp } from "@/lib/utils/date";
+import { ConversationAvatar } from "./conversation-avatar";
 
 interface ConversationItemProps {
   conversation: ConversationWithDetails;
@@ -29,7 +29,6 @@ export const ConversationItem = memo(function ConversationItem({
 }: ConversationItemProps): JSX.Element {
   const isGroup = conversation.type === "group";
   const displayName = getDisplayName(conversation);
-  const avatarUrl = isGroup ? null : conversation.participants[0]?.user.avatar_url;
 
   const timestamp = conversation.last_message?.created_at
     ? formatTimestamp(conversation.last_message.created_at)
@@ -57,34 +56,8 @@ export const ConversationItem = memo(function ConversationItem({
         className="flex min-w-0 flex-1 items-center rounded-lg px-2 py-3 text-left transition focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
         aria-label={isGroup ? `Open group ${displayName}` : `Open conversation with ${displayName}`}
       >
-        <div className="relative w-10 h-10 mr-3 shrink-0">
-          {isGroup ? (
-            <div className="w-full h-full rounded-full bg-slate-700 border-2 border-blue-700 flex items-center justify-center">
-              <Users className="w-5 h-5 text-blue-300" />
-            </div>
-          ) : avatarUrl ? (
-            <Image
-              src={avatarUrl}
-              alt={displayName}
-              fill
-              sizes="40px"
-              className="rounded-full object-cover border-2 border-blue-700"
-            />
-          ) : (
-            <div className="w-full h-full rounded-full bg-slate-700 border-2 border-blue-700 flex items-center justify-center">
-              <span className="text-sm font-semibold text-white">
-                {displayName.charAt(0).toUpperCase()}
-              </span>
-            </div>
-          )}
-          {!isGroup && (
-            <span
-              className={`absolute bottom-0 right-0 w-3 h-3 rounded-full border-2 border-slate-900 ${
-                isOnline ? "bg-green-500" : "bg-slate-500"
-              }`}
-              title={isOnline ? "Online" : "Offline"}
-            />
-          )}
+        <div className="mr-3 shrink-0">
+          <ConversationAvatar conversation={conversation} isOnline={isOnline} />
         </div>
 
         <div className="flex-1 flex flex-col items-start min-w-0">

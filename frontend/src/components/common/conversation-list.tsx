@@ -1,15 +1,14 @@
 "use client";
 
 import { JSX, useState, useEffect, useCallback, useRef } from "react";
-import { Search, Menu, Plus, LogOut, Loader2, RefreshCw, Settings, Users, X } from "lucide-react";
+import type { CSSProperties } from "react";
+import { Search, Plus, Loader2, RefreshCw, X } from "lucide-react";
 import type { ConversationWithDetails, UserProfile } from "@/lib/types/api";
 import { ConversationItem } from "./conversation-item";
 import { UserSearchItem } from "./user-search-item";
-import { CreateGroupDialog } from "./create-group-dialog";
-import { getAuthToken, clearAuthToken } from "@/lib/utils/auth";
+import { getAuthToken } from "@/lib/utils/auth";
 import { getDisplayName, isSameId } from "@/lib/utils/conversation";
 import { searchUsers, createConversation, deleteConversation } from "@/lib/utils/api";
-import { disconnectSocket } from "@/lib/socket";
 
 interface ConversationListProps {
   conversations: ConversationWithDetails[];
@@ -19,8 +18,10 @@ interface ConversationListProps {
   onConversationRemoved: (conversationId: number) => void;
   onlineUsers: Set<number>;
   isOpen: boolean;
-  onToggleSidebar: () => void;
-  onOpenSettings?: () => void;
+  /** Desktop width in pixels; the mobile drawer always fills the screen. */
+  width?: number;
+  /** Desktop-only collapsed state (the avatar rail replaces the full list). */
+  isCollapsed?: boolean;
   isLoading?: boolean;
   loadError?: string | null;
   onRetryLoad?: () => void;
@@ -34,8 +35,8 @@ export function ConversationList({
   onConversationRemoved,
   onlineUsers,
   isOpen,
-  onToggleSidebar,
-  onOpenSettings,
+  width = 320,
+  isCollapsed = false,
   isLoading = false,
   loadError = null,
   onRetryLoad,
@@ -45,7 +46,6 @@ export function ConversationList({
   const [userResults, setUserResults] = useState<UserProfile[]>([]);
   const [isSearching, setIsSearching] = useState<boolean>(false);
   const [isCreatingConversation, setIsCreatingConversation] = useState<boolean>(false);
-  const [isCreateGroupOpen, setIsCreateGroupOpen] = useState<boolean>(false);
   const [deletingConversationId, setDeletingConversationId] = useState<number | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   // State updates are async, so a double click can fire two create requests
@@ -131,16 +131,6 @@ export function ConversationList({
     [onConversationCreated]
   );
 
-  const handleGroupCreated = useCallback(
-    (conversation: ConversationWithDetails): void => {
-      onConversationCreated(conversation);
-      setSearchMode("conversations");
-      setSearchQuery("");
-      setUserResults([]);
-    },
-    [onConversationCreated],
-  );
-
   const handleDeleteConversation = useCallback(
     async (conversation: ConversationWithDetails): Promise<void> => {
       if (deletingConversationRef.current) return;
@@ -179,14 +169,7 @@ export function ConversationList({
 
   const showingConversations = searchMode === "conversations";
   const showingUsers = searchMode === "users";
-
-  const handleLogout = (): void => {
-    disconnectSocket();
-    clearAuthToken();
-    // A hard navigation drops all client state (socket, cached conversations)
-    // and lets the middleware see the cleared cookie.
-    window.location.assign("/login");
-  };
+  const style = { "--conversation-list-width": `${width}px` } as CSSProperties;
 
   return (
     <aside
@@ -194,45 +177,11 @@ export function ConversationList({
       aria-label="Conversations"
       aria-hidden={!isOpen}
       inert={!isOpen}
-      className={`fixed inset-y-0 left-0 z-40 flex w-full flex-col border-r border-slate-800 bg-slate-900 transition-transform duration-300 ease-in-out md:static md:z-auto md:w-80 md:min-w-65 md:max-w-xs md:shrink-0 ${
-        isOpen ? "translate-x-0" : "-translate-x-full md:hidden"
-      }`}
+      style={style}
+      className={`fixed inset-y-0 left-0 z-40 flex w-full flex-col bg-slate-900 transition-transform duration-300 ease-in-out md:static md:z-auto md:w-[var(--conversation-list-width)] md:min-w-0 md:max-w-none md:shrink-0 md:transition-none ${
+        isCollapsed ? "md:hidden" : ""
+      } ${isOpen ? "translate-x-0" : "-translate-x-full"}`}
     >
-      <div className="absolute top-4 left-4 right-4 z-20 flex items-center justify-between">
-        <button
-          type="button"
-          onClick={onToggleSidebar}
-          aria-label="Close Menu"
-          aria-controls="conversation-sidebar"
-          aria-expanded={true}
-          title="Close sidebar"
-          className="p-2 rounded-md hover:bg-blue-900 focus:outline-none focus:ring-2 focus:ring-blue-600"
-        >
-          <Menu className="w-6 h-6 text-blue-400" />
-        </button>
-        <div className="flex items-center gap-1">
-          {onOpenSettings && (
-            <button
-              type="button"
-              onClick={onOpenSettings}
-              aria-label="Open settings"
-              className="p-2 rounded-md hover:bg-blue-900 focus:outline-none focus:ring-2 focus:ring-blue-600 transition-colors"
-              title="Settings"
-            >
-              <Settings className="w-5 h-5 text-slate-300" />
-            </button>
-          )}
-          <button
-            onClick={handleLogout}
-            aria-label="Log out"
-            className="p-2 rounded-md hover:bg-red-900/50 focus:outline-none focus:ring-2 focus:ring-red-600 transition-colors"
-            title="Log out"
-          >
-            <LogOut className="w-5 h-5 text-red-400" />
-          </button>
-        </div>
-      </div>
-
       <div className="p-4 pt-16 bg-slate-900 space-y-3">
         <div className="flex gap-2">
           <button
@@ -275,15 +224,6 @@ export function ConversationList({
           />
         </div>
 
-        <button
-          type="button"
-          onClick={() => setIsCreateGroupOpen(true)}
-          disabled={isCreatingConversation}
-          className="flex w-full items-center justify-center gap-2 rounded-xl border border-dashed border-slate-700 px-3 py-2 text-sm font-medium text-slate-300 transition hover:border-blue-600 hover:bg-blue-900/30 hover:text-white disabled:opacity-50"
-        >
-          <Users className="h-4 w-4 text-blue-400" />
-          New group
-        </button>
       </div>
 
       {isCreatingConversation && (
@@ -401,12 +341,6 @@ export function ConversationList({
           </>
         )}
       </nav>
-
-      <CreateGroupDialog
-        open={isCreateGroupOpen}
-        onClose={() => setIsCreateGroupOpen(false)}
-        onCreated={handleGroupCreated}
-      />
     </aside>
   );
 }

@@ -26,8 +26,6 @@ interface ChatWindowProps {
   onConversationUpdated?: (conversation: ConversationWithDetails) => void;
   onConversationRemoved?: (conversationId: number) => void;
   onReadingChange?: (conversationId: number, reading: boolean) => void;
-  isSidebarOpen?: boolean;
-  onOpenSidebar?: () => void;
 }
 
 function isPageActive(): boolean {
@@ -45,8 +43,6 @@ export function ChatWindow({
   onConversationUpdated,
   onConversationRemoved,
   onReadingChange,
-  isSidebarOpen = true,
-  onOpenSidebar,
 }: ChatWindowProps): JSX.Element {
   const scrollContainerRef = useRef<HTMLElement | null>(null);
 
@@ -473,7 +469,6 @@ export function ChatWindow({
           isGroup ? `${memberCount} members · ${onlineMemberCount} online` : null
         }
         onOpenInfo={isGroup ? () => setShowGroupInfo(true) : undefined}
-        onOpenSidebar={isSidebarOpen ? undefined : onOpenSidebar}
         onDeleteConversation={
           canDeleteConversation ? () => void handleDeleteConversation() : undefined
         }

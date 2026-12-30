@@ -7,39 +7,29 @@ import type { ConversationWithDetails } from "@/lib/types/api";
 vi.mock("@/components/common/conversation-list", () => ({
   ConversationList: (props: {
     isOpen: boolean;
-    onToggleSidebar: () => void;
-    onOpenSettings?: () => void;
+    isCollapsed?: boolean;
+    width?: number;
     onConversationSelect: (conversationId: number) => void;
   }) => (
-    <div data-testid="sidebar" data-open={String(props.isOpen)}>
+    <div
+      data-testid="sidebar"
+      data-open={String(props.isOpen)}
+      data-collapsed={String(Boolean(props.isCollapsed))}
+      data-width={String(props.width ?? "")}
+    >
       <button type="button" onClick={() => props.onConversationSelect(7)}>
         Select Bob
       </button>
-      <button type="button" onClick={props.onToggleSidebar}>
-        Close Menu
-      </button>
-      {props.onOpenSettings && (
-        <button type="button" onClick={props.onOpenSettings}>
-          Open settings
-        </button>
-      )}
     </div>
   ),
 }));
 
 vi.mock("@/components/common/chat-window", () => ({
-  ChatWindow: (props: {
-    conversation: ConversationWithDetails | null;
-    isSidebarOpen: boolean;
-    onOpenSidebar?: () => void;
-  }) => (
-    <div data-testid="chat" data-sidebar-open={String(props.isSidebarOpen)}>
-      {!props.isSidebarOpen && props.conversation && props.onOpenSidebar && (
-        <button type="button" onClick={props.onOpenSidebar}>
-          Open Menu
-        </button>
-      )}
-    </div>
+  ChatWindow: (props: { conversation: ConversationWithDetails | null }) => (
+    <div
+      data-testid="chat"
+      data-conversation-id={props.conversation ? String(props.conversation.id) : ""}
+    />
   ),
 }));
 
@@ -47,6 +37,7 @@ vi.mock("@/lib/socket", () => {
   const unsubscribe = () => () => {};
   return {
     connectSocket: vi.fn(),
+    disconnectSocket: vi.fn(),
     onConversationDetails: vi.fn(unsubscribe),
     onConversationRemoved: vi.fn(unsubscribe),
     onConversationUpdate: vi.fn(unsubscribe),
@@ -76,6 +67,10 @@ vi.mock("@/lib/utils/api", () => ({
   },
   fetchConversations: vi.fn(),
   fetchConversation: vi.fn(),
+  searchUsers: vi.fn(),
+  createConversation: vi.fn(),
+  createGroupConversation: vi.fn(),
+  deleteConversation: vi.fn(),
   fetchCurrentUser: vi.fn(),
   updateCurrentUser: vi.fn(),
   changePassword: vi.fn(),
@@ -120,7 +115,7 @@ const conversation: ConversationWithDetails = {
 describe("DashboardClient sidebar controls", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mockedFetchConversations.mockResolvedValue([conversation]);
+    mockedFetchConversations.mockResolvedValue([{ ...conversation }]);
     mockedFetchCurrentUser.mockResolvedValue({
       id: 1,
       name: "Alice",
@@ -131,47 +126,93 @@ describe("DashboardClient sidebar controls", () => {
     });
   });
 
-  it("reopens the sidebar from the chat header menu button", async () => {
+  it("opens and closes the dashboard menu with the hamburger button", async () => {
     render(<DashboardClient initialConversations={[conversation]} />);
     await waitFor(() => expect(mockedFetchConversations).toHaveBeenCalled());
 
-    fireEvent.click(screen.getByRole("button", { name: "Select Bob" }));
-    fireEvent.click(screen.getByRole("button", { name: "Close Menu" }));
+    const menu = document.getElementById("dashboard-menu");
+    expect(menu).toHaveAttribute("aria-hidden", "true");
 
-    expect(screen.getByTestId("sidebar")).toHaveAttribute("data-open", "false");
-    expect(screen.getByTestId("chat")).toHaveAttribute("data-sidebar-open", "false");
+    fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
 
-    fireEvent.click(screen.getByRole("button", { name: "Open Menu" }));
+    expect(menu).toHaveAttribute("aria-hidden", "false");
+    expect(screen.getByRole("button", { name: "New group" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Settings" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Log out" })).toBeVisible();
 
-    expect(screen.getByTestId("sidebar")).toHaveAttribute("data-open", "true");
-    expect(screen.getByTestId("chat")).toHaveAttribute("data-sidebar-open", "true");
+    fireEvent.click(screen.getByRole("button", { name: "Close menu" }));
+
+    expect(menu).toHaveAttribute("aria-hidden", "true");
   });
 
-  it("reopens a collapsed empty sidebar from the dashboard menu button", async () => {
-    render(<DashboardClient />);
-    await waitFor(() => expect(mockedFetchConversations).toHaveBeenCalled());
-
-    fireEvent.click(screen.getByRole("button", { name: "Close Menu" }));
-    expect(screen.getByTestId("sidebar")).toHaveAttribute("data-open", "false");
-
-    fireEvent.click(screen.getByRole("button", { name: "Open Menu" }));
-    expect(screen.getByTestId("sidebar")).toHaveAttribute("data-open", "true");
-  });
-
-  it("opens profile settings from the sidebar and loads the current profile", async () => {
+  it("closes the dashboard menu from the overlay", async () => {
     render(<DashboardClient initialConversations={[conversation]} />);
     await waitFor(() => expect(mockedFetchConversations).toHaveBeenCalled());
 
-    fireEvent.click(screen.getByRole("button", { name: "Open settings" }));
+    fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
+    fireEvent.click(screen.getByRole("button", { name: "Close menu overlay" }));
 
-    expect(
-      screen.getByRole("dialog", { name: "Profile & account" }),
-    ).toBeInTheDocument();
+    expect(document.getElementById("dashboard-menu")).toHaveAttribute("aria-hidden", "true");
+  });
+
+  it("opens profile settings from the dashboard menu and loads the current profile", async () => {
+    render(<DashboardClient initialConversations={[conversation]} />);
+    await waitFor(() => expect(mockedFetchConversations).toHaveBeenCalled());
+
+    fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+
+    expect(document.getElementById("dashboard-menu")).toHaveAttribute("aria-hidden", "true");
+    expect(screen.getByRole("dialog", { name: "Profile & account" })).toBeInTheDocument();
     await waitFor(() =>
       expect(mockedFetchCurrentUser).toHaveBeenCalledWith("token-123"),
     );
     await waitFor(() =>
       expect(screen.getByLabelText("Display name")).toHaveValue("Alice"),
     );
+  });
+
+  it("opens the create group dialog from the dashboard menu", async () => {
+    render(<DashboardClient initialConversations={[conversation]} />);
+    await waitFor(() => expect(mockedFetchConversations).toHaveBeenCalled());
+
+    fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
+    fireEvent.click(screen.getByRole("button", { name: "New group" }));
+
+    expect(document.getElementById("dashboard-menu")).toHaveAttribute("aria-hidden", "true");
+    expect(screen.getByRole("dialog", { name: "Create group" })).toBeInTheDocument();
+  });
+
+  it("resizes conversations, caps growth, and collapses into an avatar rail", async () => {
+    render(<DashboardClient initialConversations={[conversation]} />);
+    await waitFor(() => expect(mockedFetchConversations).toHaveBeenCalled());
+
+    expect(screen.getByTestId("sidebar")).toHaveAttribute("data-width", "320");
+    expect(screen.getByTestId("sidebar")).toHaveAttribute("data-collapsed", "false");
+
+    const separator = screen.getByRole("separator", { name: "Resize conversations" });
+    fireEvent.pointerDown(separator, { clientX: 320, button: 0 });
+    fireEvent.pointerMove(window, { clientX: 100 });
+    fireEvent.pointerUp(window);
+
+    expect(screen.getByTestId("sidebar")).toHaveAttribute("data-collapsed", "true");
+
+    // The collapsed rail keeps clickable avatars for switching chats.
+    const bobAvatar = screen.getByRole("button", {
+      name: "Open conversation with Bob",
+    });
+    fireEvent.click(bobAvatar);
+    expect(screen.getByTestId("chat")).toHaveAttribute("data-conversation-id", "7");
+
+    // Dragging the divider right expands the list again, capped at its limit.
+    const collapsedSeparator = screen.getByRole("separator", {
+      name: "Resize conversations",
+    });
+    fireEvent.pointerDown(collapsedSeparator, { clientX: 72, button: 0 });
+    fireEvent.pointerMove(window, { clientX: 900 });
+    fireEvent.pointerUp(window);
+
+    expect(screen.getByTestId("sidebar")).toHaveAttribute("data-collapsed", "false");
+    expect(screen.getByTestId("sidebar")).toHaveAttribute("data-width", "480");
   });
 });

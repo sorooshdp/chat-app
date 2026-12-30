@@ -33,13 +33,12 @@ describe("ChatHeader", () => {
     expect(screen.getAllByRole("button", { name: "Delete group" }).length).toBeGreaterThan(0);
   });
 
-  it("shows an open-sidebar control when the sidebar is closed", () => {
-    const onOpenSidebar = vi.fn();
-    render(<ChatHeader {...baseProps} onOpenSidebar={onOpenSidebar} />);
+  it("invokes the mobile back button", () => {
+    const onBack = vi.fn();
+    render(<ChatHeader {...baseProps} onBack={onBack} />);
 
-    const buttons = screen.getAllByRole("button", { name: "Open Menu" });
-    fireEvent.click(buttons[0]!);
+    fireEvent.click(screen.getByRole("button", { name: "Back to contacts" }));
 
-    expect(onOpenSidebar).toHaveBeenCalledTimes(1);
+    expect(onBack).toHaveBeenCalledTimes(1);
   });
 });

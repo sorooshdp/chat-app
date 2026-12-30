@@ -1,14 +1,17 @@
 "use client";
 
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
-import type { JSX } from "react";
-import { Menu } from "lucide-react";
+import type { JSX, KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from "react";
 import { ConversationList } from "@/components/common/conversation-list";
+import { ConversationRail } from "@/components/common/conversation-rail";
+import { CreateGroupDialog } from "@/components/common/create-group-dialog";
+import { DashboardSidebar } from "@/components/common/dashboard-sidebar";
 import { ChatWindow } from "@/components/common/chat-window";
 import { ProfileSettingsDialog } from "@/components/common/profile-settings-dialog";
 import type { ConversationWithDetails } from "@/lib/types/api";
 import {
   connectSocket,
+  disconnectSocket,
   onConversationDetails,
   onConversationRemoved,
   onConversationUpdate,
@@ -34,6 +37,27 @@ interface DashboardClientProps {
   initialConversations?: ConversationWithDetails[];
 }
 
+const DEFAULT_CONVERSATION_LIST_WIDTH = 320;
+const MIN_CONVERSATION_LIST_WIDTH = 200;
+const MAX_CONVERSATION_LIST_WIDTH = 480;
+const COLLAPSED_CONVERSATION_LIST_WIDTH = 72;
+const MIN_CHAT_WIDTH = 320;
+
+function getMaxConversationListWidth(): number {
+  if (typeof window === "undefined") return MAX_CONVERSATION_LIST_WIDTH;
+  return Math.min(
+    MAX_CONVERSATION_LIST_WIDTH,
+    Math.max(MIN_CONVERSATION_LIST_WIDTH, window.innerWidth - MIN_CHAT_WIDTH),
+  );
+}
+
+function clampConversationListWidth(width: number): number {
+  return Math.min(
+    Math.max(width, MIN_CONVERSATION_LIST_WIDTH),
+    getMaxConversationListWidth(),
+  );
+}
+
 export function DashboardClient({ initialConversations = [] }: DashboardClientProps): JSX.Element {
   const [conversations, setConversations] = useState<ConversationWithDetails[]>(() =>
     dedupeConversations(initialConversations),
@@ -44,7 +68,15 @@ export function DashboardClient({ initialConversations = [] }: DashboardClientPr
   const [conversationsError, setConversationsError] = useState<string | null>(null);
   const [reloadConversationsKey, setReloadConversationsKey] = useState(0);
   const [activeConversationId, setActiveConversationId] = useState<number | null>(null);
-  const [isSidebarOpen, setIsSidebarOpen] = useState(true);
+  // Mobile visibility of the conversation list. On desktop the list is always
+  // visible unless it is collapsed into the avatar rail.
+  const [isConversationListOpen, setIsConversationListOpen] = useState(true);
+  const [isConversationListCollapsed, setIsConversationListCollapsed] = useState(false);
+  const [conversationListWidth, setConversationListWidth] = useState(
+    DEFAULT_CONVERSATION_LIST_WIDTH,
+  );
+  const [isDashboardMenuOpen, setIsDashboardMenuOpen] = useState(false);
+  const [isCreateGroupOpen, setIsCreateGroupOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [currentUserId] = useState<number | null>(() => {
     try {
@@ -57,6 +89,7 @@ export function DashboardClient({ initialConversations = [] }: DashboardClientPr
   const activeConversationIdRef = useRef<number | null>(null);
   const readingConversationIdRef = useRef<number | null>(null);
   const conversationsRef = useRef(conversations);
+  const resizeCleanupRef = useRef<(() => void) | null>(null);
 
   const activeConversation = useMemo(
     () => conversations.find((c) => isSameId(c.id, activeConversationId)) || null,
@@ -76,6 +109,30 @@ export function DashboardClient({ initialConversations = [] }: DashboardClientPr
   useEffect(() => {
     conversationsRef.current = conversations;
   }, [conversations]);
+
+  useEffect(() => {
+    const handleWindowResize = (): void => {
+      setConversationListWidth((current) => clampConversationListWidth(current));
+    };
+    window.addEventListener("resize", handleWindowResize);
+    return () => window.removeEventListener("resize", handleWindowResize);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      resizeCleanupRef.current?.();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!isDashboardMenuOpen) return undefined;
+
+    const handleKeyDown = (event: KeyboardEvent): void => {
+      if (event.key === "Escape") setIsDashboardMenuOpen(false);
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [isDashboardMenuOpen]);
 
   // Load conversations in the browser. Doing this in the Server Component
   // couples navigation to the API: a cold or slow backend can close the RSC
@@ -196,7 +253,7 @@ export function DashboardClient({ initialConversations = [] }: DashboardClientPr
       );
       if (isSameId(activeConversationIdRef.current, event.conversationId)) {
         setActiveConversationId(null);
-        setIsSidebarOpen(true);
+        setIsConversationListOpen(true);
       }
       if (isSameId(readingConversationIdRef.current, event.conversationId)) {
         readingConversationIdRef.current = null;
@@ -248,20 +305,34 @@ export function DashboardClient({ initialConversations = [] }: DashboardClientPr
       typeof window.matchMedia === "function" &&
       window.matchMedia("(max-width: 767px)").matches
     ) {
-      setIsSidebarOpen(false);
+      setIsConversationListOpen(false);
     }
   }, []);
 
   const handleCloseConversation = useCallback((): void => {
     setActiveConversationId(null);
-    setIsSidebarOpen(true);
+    setIsConversationListOpen(true);
   }, []);
 
-  const handleOpenSidebar = useCallback((): void => {
-    setIsSidebarOpen(true);
+  const handleToggleDashboardMenu = useCallback((): void => {
+    setIsDashboardMenuOpen((open) => !open);
+  }, []);
+
+  const handleCloseDashboardMenu = useCallback((): void => {
+    setIsDashboardMenuOpen(false);
+  }, []);
+
+  const handleOpenCreateGroup = useCallback((): void => {
+    setIsDashboardMenuOpen(false);
+    setIsCreateGroupOpen(true);
+  }, []);
+
+  const handleCloseCreateGroup = useCallback((): void => {
+    setIsCreateGroupOpen(false);
   }, []);
 
   const handleOpenSettings = useCallback((): void => {
+    setIsDashboardMenuOpen(false);
     setIsSettingsOpen(true);
   }, []);
 
@@ -269,9 +340,88 @@ export function DashboardClient({ initialConversations = [] }: DashboardClientPr
     setIsSettingsOpen(false);
   }, []);
 
-  const handleToggleSidebar = useCallback((): void => {
-    setIsSidebarOpen((open) => !open);
+  const handleLogout = useCallback((): void => {
+    setIsDashboardMenuOpen(false);
+    disconnectSocket();
+    clearAuthToken();
+    // A hard navigation drops all client state (socket, cached conversations)
+    // and lets the middleware see the cleared cookie.
+    window.location.assign("/login");
   }, []);
+
+  const handleResizePointerDown = useCallback(
+    (event: ReactPointerEvent<HTMLDivElement>): void => {
+      if (event.button !== 0) return;
+      event.preventDefault();
+      resizeCleanupRef.current?.();
+
+      const startX = event.clientX;
+      const startWidth = isConversationListCollapsed
+        ? COLLAPSED_CONVERSATION_LIST_WIDTH
+        : conversationListWidth;
+      const previousCursor = document.body.style.cursor;
+      const previousUserSelect = document.body.style.userSelect;
+      document.body.style.cursor = "col-resize";
+      document.body.style.userSelect = "none";
+
+      const handleMove = (moveEvent: PointerEvent): void => {
+        const rawWidth = startWidth + (moveEvent.clientX - startX);
+        if (rawWidth < MIN_CONVERSATION_LIST_WIDTH) {
+          setIsConversationListCollapsed(true);
+          return;
+        }
+        setIsConversationListCollapsed(false);
+        setConversationListWidth(clampConversationListWidth(rawWidth));
+      };
+
+      const cleanup = (): void => {
+        document.body.style.cursor = previousCursor;
+        document.body.style.userSelect = previousUserSelect;
+        window.removeEventListener("pointermove", handleMove);
+        window.removeEventListener("pointerup", cleanup);
+        window.removeEventListener("pointercancel", cleanup);
+        if (resizeCleanupRef.current === cleanup) {
+          resizeCleanupRef.current = null;
+        }
+      };
+
+      resizeCleanupRef.current = cleanup;
+      window.addEventListener("pointermove", handleMove);
+      window.addEventListener("pointerup", cleanup);
+      window.addEventListener("pointercancel", cleanup);
+    },
+    [conversationListWidth, isConversationListCollapsed],
+  );
+
+  const handleResizeKeyDown = useCallback(
+    (event: ReactKeyboardEvent<HTMLDivElement>): void => {
+      if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+      event.preventDefault();
+
+      if (isConversationListCollapsed) {
+        if (event.key === "ArrowRight") {
+          setIsConversationListCollapsed(false);
+          setConversationListWidth(clampConversationListWidth(MIN_CONVERSATION_LIST_WIDTH));
+        }
+        return;
+      }
+
+      if (event.key === "ArrowLeft") {
+        const nextWidth = conversationListWidth - 20;
+        if (nextWidth < MIN_CONVERSATION_LIST_WIDTH) {
+          setIsConversationListCollapsed(true);
+        } else {
+          setConversationListWidth(nextWidth);
+        }
+        return;
+      }
+
+      setConversationListWidth((current) =>
+        clampConversationListWidth(current + 20),
+      );
+    },
+    [conversationListWidth, isConversationListCollapsed],
+  );
 
   const handleConversationRead = useCallback(
     (conversationId: number, upToMessageId: number): void => {
@@ -307,7 +457,7 @@ export function DashboardClient({ initialConversations = [] }: DashboardClientPr
     );
     if (isSameId(activeConversationIdRef.current, conversationId)) {
       setActiveConversationId(null);
-      setIsSidebarOpen(true);
+      setIsConversationListOpen(true);
     }
     if (isSameId(readingConversationIdRef.current, conversationId)) {
       readingConversationIdRef.current = null;
@@ -334,12 +484,20 @@ export function DashboardClient({ initialConversations = [] }: DashboardClientPr
 
   return (
     <div className="relative flex min-h-screen bg-black text-white">
-      {isSidebarOpen && activeConversationId !== null && (
+      <DashboardSidebar
+        isOpen={isDashboardMenuOpen}
+        onToggle={handleToggleDashboardMenu}
+        onClose={handleCloseDashboardMenu}
+        onOpenCreateGroup={handleOpenCreateGroup}
+        onOpenSettings={handleOpenSettings}
+        onLogout={handleLogout}
+      />
+      {isConversationListOpen && activeConversationId !== null && (
         <button
           type="button"
-          aria-label="Close sidebar"
+          aria-label="Close conversation list"
           className="fixed inset-0 z-30 bg-black/60 md:hidden"
-          onClick={() => setIsSidebarOpen(false)}
+          onClick={() => setIsConversationListOpen(false)}
         />
       )}
       <ConversationList
@@ -349,27 +507,46 @@ export function DashboardClient({ initialConversations = [] }: DashboardClientPr
         onConversationCreated={handleConversationCreated}
         onConversationRemoved={handleConversationRemoved}
         onlineUsers={onlineUsers}
-        isOpen={isSidebarOpen}
-        onToggleSidebar={handleToggleSidebar}
-        onOpenSettings={handleOpenSettings}
+        isOpen={isConversationListOpen}
+        width={conversationListWidth}
+        isCollapsed={isConversationListCollapsed}
         isLoading={isLoadingConversations}
         loadError={conversationsError}
         onRetryLoad={handleRetryConversations}
       />
-      {!isSidebarOpen && activeConversationId === null && (
-        <button
-          type="button"
-          onClick={handleOpenSidebar}
-          aria-label="Open Menu"
-          aria-controls="conversation-sidebar"
-          aria-expanded={false}
-          title="Open sidebar"
-          className="fixed left-4 top-4 z-30 rounded-md p-2 text-blue-400 hover:bg-blue-900 focus:outline-none focus:ring-2 focus:ring-blue-600"
-        >
-          <Menu className="h-6 w-6" />
-        </button>
+      {isConversationListCollapsed && (
+        <ConversationRail
+          conversations={conversations}
+          activeConversationId={activeConversationId}
+          onConversationSelect={handleConversationSelect}
+          onlineUsers={onlineUsers}
+        />
       )}
+      <div
+        role="separator"
+        aria-orientation="vertical"
+        aria-label="Resize conversations"
+        aria-valuemin={COLLAPSED_CONVERSATION_LIST_WIDTH}
+        aria-valuemax={MAX_CONVERSATION_LIST_WIDTH}
+        aria-valuenow={
+          isConversationListCollapsed
+            ? COLLAPSED_CONVERSATION_LIST_WIDTH
+            : conversationListWidth
+        }
+        tabIndex={0}
+        title="Drag to resize conversations"
+        onPointerDown={handleResizePointerDown}
+        onKeyDown={handleResizeKeyDown}
+        className="group relative hidden w-2 shrink-0 cursor-col-resize touch-none select-none outline-none md:block"
+      >
+        <span className="pointer-events-none absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-slate-800 transition-colors group-hover:bg-blue-500 group-focus-visible:bg-blue-500" />
+      </div>
       <ProfileSettingsDialog open={isSettingsOpen} onClose={handleCloseSettings} />
+      <CreateGroupDialog
+        open={isCreateGroupOpen}
+        onClose={handleCloseCreateGroup}
+        onCreated={handleConversationCreated}
+      />
       <ChatWindow
         key={activeConversationId || "empty-chat"}
         conversation={activeConversation}
@@ -380,8 +557,6 @@ export function DashboardClient({ initialConversations = [] }: DashboardClientPr
         onConversationUpdated={handleConversationUpdated}
         onConversationRemoved={handleConversationRemoved}
         onReadingChange={handleReadingChange}
-        isSidebarOpen={isSidebarOpen}
-        onOpenSidebar={handleOpenSidebar}
       />
     </div>
   );

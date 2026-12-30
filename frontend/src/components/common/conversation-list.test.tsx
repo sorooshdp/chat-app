@@ -79,7 +79,6 @@ function renderList(
     onConversationRemoved: vi.fn(),
     onlineUsers: new Set(),
     isOpen: true,
-    onToggleSidebar: vi.fn(),
     ...overrides,
   };
   return { ...render(<ConversationList {...props} />), props };
@@ -90,30 +89,20 @@ describe("ConversationList", () => {
     vi.clearAllMocks();
   });
 
-  it("keeps New group in the sidebar controls and opens the create-group dialog", () => {
+  it("leaves New group, settings and logout to the dashboard menu", () => {
     renderList([]);
 
-    const newGroupButton = screen.getByRole("button", { name: /New group/i });
-    fireEvent.click(newGroupButton);
-
-    expect(screen.getByRole("dialog", { name: "Create group" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /New group/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /settings/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /log out/i })).not.toBeInTheDocument();
   });
 
-  it("uses the sidebar menu button to toggle the sidebar", () => {
-    const { props } = renderList([]);
+  it("applies its desktop width and can be hidden on desktop when collapsed", () => {
+    const { container } = renderList([], { width: 280, isCollapsed: true });
 
-    fireEvent.click(screen.getByRole("button", { name: "Close Menu" }));
-
-    expect(props.onToggleSidebar).toHaveBeenCalledTimes(1);
-  });
-
-  it("opens settings from the sidebar", () => {
-    const onOpenSettings = vi.fn();
-    renderList([], { onOpenSettings });
-
-    fireEvent.click(screen.getByRole("button", { name: "Open settings" }));
-
-    expect(onOpenSettings).toHaveBeenCalledTimes(1);
+    const sidebar = container.querySelector<HTMLElement>("#conversation-sidebar");
+    expect(sidebar?.style.getPropertyValue("--conversation-list-width")).toBe("280px");
+    expect(sidebar?.className).toContain("md:hidden");
   });
 
   it("marks the sidebar hidden and inert when closed", () => {
